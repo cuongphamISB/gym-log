@@ -1,0 +1,24 @@
+Gym Log là sổ tay tập luyện offline gọn nhẹ dành cho người tập tạ tại phòng gym hoặc tại nhà. Mở app là ghi hiệp ngay. Không cần tạo tài khoản, không quảng cáo, không theo dõi hành vi, toàn bộ dữ liệu nằm trên thiết bị của bạn.
+
+GHI HIỆP 1 CHẠM & ĐỒNG HỒ NGHỈ
+• Thanh ghi hiệp nhanh (1-tap dock): chỉnh mức tạ, số reps, RIR và hoàn thành hiệp chỉ bằng một ngón tay.
+• Hỗ trợ đầy đủ kiểu bài: tạ đơn/tạ đòn, tập từng bên (A/B), bodyweight (+kg), dây kháng lực, giữ thời gian và cardio.
+• Hiển thị kết quả buổi trước ngay cạnh từng hiệp kèm gợi ý tăng tiến kép (double progression) theo đúng bước tạ bạn có.
+• Đồng hồ nghỉ tự động chạy sau mỗi hiệp, giữ sáng màn hình khi đang tập, báo âm thanh và rung khi hết giờ nghỉ.
+• Tự động phát hiện kỷ lục cá nhân (PR): e1RM ước tính, mức tạ nặng nhất và số reps cao nhất.
+
+THEO DÕI TIẾN BỘ & DINH DƯỠNG
+• Thống kê số hiệp hiệu quả mỗi tuần theo từng nhóm cơ, biểu đồ e1RM từng bài và lịch nhiệt (heatmap) 16 tuần.
+• Ghi nhanh calo và protein hằng ngày với danh sách món quen thuộc 1 chạm.
+• Tự tính mục tiêu năng lượng (tăng cơ, giữ cân, giảm mỡ) dựa trên BMR/TDEE và xu hướng cân nặng 21 ngày.
+
+SỨC KHOẺ & HỒI PHỤC (HEALTH CONNECT - CHỈ ĐỌC)
+• Kết nối tuỳ chọn với Android Health Connect để đọc giấc ngủ (kèm giai đoạn ngủ sâu, nông, REM), nhịp tim, nhịp tim nghỉ, HRV, bước chân, calo tiêu hao, cân nặng và buổi tập từ đồng hồ thông minh.
+• Tính điểm sẵn sàng tập luyện mỗi sáng và gợi ý phiên bản buổi tập nhẹ hơn khi thiếu ngủ.
+• Chỉ đọc dữ liệu để hiển thị trên máy và ghép nhịp tim/calo với buổi tập bạn ghi. App không ghi đè vào Health Connect và không tải dữ liệu lên máy chủ.
+
+DỮ LIỆU THUỘC VỀ BẠN
+• Hoạt động hoàn toàn offline trên điện thoại, máy tính bảng và trình duyệt (PWA).
+• Xuất file CSV chi tiết từng hiệp hoặc CSV tổng hợp theo ngày để phân tích bằng Excel, Google Sheets hay Python.
+• Sao lưu và khôi phục toàn bộ nhật ký qua file JSON bất kỳ lúc nào.
+• Tuỳ chọn AI Coach (dùng API key riêng của bạn): phân tích 6 tuần tập gần nhất và đề xuất điều chỉnh giáo án khi bạn chủ động bấm gửi.

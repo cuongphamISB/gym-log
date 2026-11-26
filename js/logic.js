@@ -38,7 +38,7 @@
     };
   }
   function defaultSettings() {
-    return { kgStep: 1, autoRest: true, restNotify: true, dumbbells: [], sound: true, vibrate: true, lastBackupAt: null, createdAt: new Date().toISOString() };
+    return { kgStep: 1, autoRest: true, restNotify: true, dumbbells: [], sound: true, vibrate: true, theme: 'dark', lang: 'vi', lastBackupAt: null, createdAt: new Date().toISOString() };
   }
   function seedDB(seed) {
     const db = emptyDB();
@@ -53,7 +53,12 @@
       if (!have.has(e.id)) db.exercises.push(clone(e));
       else {
         const cur = db.exercises.find(x => x.id === e.id);
-        if (!cur.custom) { cur.guide = e.guide; cur.image = e.image; cur.focus = cur.focus || e.focus; cur.dosage = cur.dosage || e.dosage; }
+        if (!cur.custom) {
+          cur.guide = e.guide; cur.image = e.image; cur.focus = cur.focus || e.focus; cur.dosage = cur.dosage || e.dosage;
+          for (const k of ['nameEn', 'equipment', 'loadMode', 'movementPattern', 'secondaryMuscles', 'substitutes']) {
+            if (e[k] !== undefined && cur[k] === undefined) cur[k] = clone(e[k]);
+          }
+        }
       }
     }
     const haveT = new Set(db.templates.map(t => t.id));
@@ -70,11 +75,30 @@
     if (type === 'unilateral' && b !== null && a !== null) return Math.min(a, b);
     return a;
   }
-  // Epley e1RM, only for loaded sets of 1–15 reps.
-  function e1rm(s, type) {
-    if (!(type === 'weight' || type === 'unilateral')) return null;
-    const kg = num(s.kg), reps = setReps(s, type);
-    if (!kg || !reps || reps < 1 || reps > 15) return null;
+  // Recent bodyweight on or near `date` (within maxDays prior, or 14 days after if first weigh-in came slightly later).
+  function recentBodyWeight(dbOrKg, date = localDate(), maxDays = 90) {
+    if (typeof dbOrKg === 'number') return Number.isFinite(dbOrKg) && dbOrKg > 0 ? dbOrKg : null;
+    if (!dbOrKg || !Array.isArray(dbOrKg.body) || !dbOrKg.body.length) return null;
+    const minDate = addDays(date, -maxDays);
+    const prior = dbOrKg.body.filter(x => x && x.date <= date && x.date >= minDate && num(x.kg) > 0).sort((x, y) => x.date.localeCompare(y.date));
+    if (prior.length) return num(prior[prior.length - 1].kg);
+    const maxDate = addDays(date, 14);
+    const nearAfter = dbOrKg.body.filter(x => x && x.date > date && x.date <= maxDate && num(x.kg) > 0).sort((x, y) => x.date.localeCompare(y.date));
+    return nearAfter.length ? num(nearAfter[0].kg) : null;
+  }
+  // Epley e1RM, for loaded sets of 1–15 reps (including weighted pull-ups/dips as bodyweight + added kg).
+  function e1rm(s, type, bodyKg) {
+    const reps = setReps(s, type);
+    if (!reps || reps < 1 || reps > 15) return null;
+    let kg = null;
+    if (type === 'weight' || type === 'unilateral') {
+      kg = num(s.kg);
+    } else if (type === 'bodyweight') {
+      const added = num(s.kg);
+      const bw = recentBodyWeight(bodyKg);
+      if (added > 0 && bw > 0) kg = bw + added;
+    }
+    if (!kg || kg <= 0) return null;
     return round1(reps === 1 ? kg : kg * (1 + reps / 30));
   }
   function setVolume(s, type) {
@@ -127,29 +151,221 @@
   function newItem(db, ex, target) {
     const t = target || { sets: ex.type === 'cardio' ? 1 : 3, repLow: null, repHigh: null, rest: 90 };
     const n = Math.max(1, t.sets || 1);
-    return {
+    const item = {
       id: uid('i'), exerciseId: ex.id, name: ex.name, type: ex.type, note: '',
       target: { sets: t.sets, repLow: t.repLow, repHigh: t.repHigh, rest: t.rest || 90 },
       sets: Array.from({ length: n }, () => ({ done: false })),
     };
+    if (t.supersetGroup) item.supersetGroup = t.supersetGroup;
+    return item;
   }
 
-  function exerciseHistory(db, exId, excludeId) {
-    const out = [];
-    for (const w of sortedDesc(finished(db))) {
-      if (w.id === excludeId) continue;
-      for (const it of w.items) if (it.exerciseId === exId && it.sets.some(isDone)) out.push({ workout: w, item: it });
+  // ---------- supersets (A1 / A2 pairing & alternating dock flow) ----------
+  function ssGroupOf(it) { return (it && (it.supersetGroup || it.supersetId)) ? String(it.supersetGroup || it.supersetId) : ''; }
+  function normalizeSupersetGroups(items) {
+    if (!Array.isArray(items)) return items;
+    const counts = {};
+    for (const it of items) { const g = ssGroupOf(it); if (g) counts[g] = (counts[g] || 0) + 1; }
+    const remap = {};
+    let nextCode = 65; // 'A'
+    for (const it of items) {
+      const g = ssGroupOf(it);
+      delete it.supersetId;
+      if (!g || counts[g] < 2) { delete it.supersetGroup; continue; }
+      if (!remap[g]) remap[g] = String.fromCharCode(nextCode++);
+      it.supersetGroup = remap[g];
+    }
+    return items;
+  }
+  function supersetLabels(items) {
+    const out = {};
+    if (!Array.isArray(items)) return out;
+    const groups = {};
+    items.forEach((it, idx) => { const g = ssGroupOf(it); if (g) (groups[g] = groups[g] || []).push(idx); });
+    for (const [g, idxs] of Object.entries(groups)) {
+      if (idxs.length < 2) continue;
+      idxs.forEach((idx, pos) => {
+        out[idx] = { group: g, tag: `${g}${pos + 1}`, pos: pos + 1, total: idxs.length, indices: idxs };
+      });
     }
     return out;
   }
-  function lastPerformance(db, exId, excludeId) { return exerciseHistory(db, exId, excludeId)[0] || null; }
+  function toggleSuperset(items, idx) {
+    if (!Array.isArray(items) || idx < 0 || idx >= items.length) return { linked: false };
+    const cur = items[idx];
+    const curG = ssGroupOf(cur);
+    if (curG) {
+      delete cur.supersetGroup;
+      delete cur.supersetId;
+      normalizeSupersetGroups(items);
+      return { linked: false };
+    }
+    const partnerIdx = idx + 1 < items.length ? idx + 1 : (idx > 0 ? idx - 1 : -1);
+    if (partnerIdx < 0 || !items[partnerIdx] || items[partnerIdx].type === 'info' || cur.type === 'info') return { linked: false };
+    const partner = items[partnerIdx];
+    const pG = ssGroupOf(partner);
+    if (pG) {
+      cur.supersetGroup = pG;
+    } else {
+      const used = new Set(items.map(ssGroupOf).filter(Boolean));
+      let code = 65;
+      while (used.has(String.fromCharCode(code))) code++;
+      const g = String.fromCharCode(code);
+      cur.supersetGroup = g;
+      partner.supersetGroup = g;
+    }
+    normalizeSupersetGroups(items);
+    const labels = supersetLabels(items);
+    return { linked: true, info: labels[idx] || null, partnerIdx };
+  }
+  function nextActiveSet(w) {
+    if (!w || !Array.isArray(w.items)) return null;
+    const labels = supersetLabels(w.items);
+    const seenGroups = new Set();
+    for (let idx = 0; idx < w.items.length; idx++) {
+      const it = w.items[idx];
+      if (!it || it.type === 'info') continue;
+      const lb = labels[idx];
+      if (lb) {
+        if (seenGroups.has(lb.group)) continue;
+        seenGroups.add(lb.group);
+        const activeMembers = lb.indices
+          .map(k => w.items[k])
+          .filter(x => x && x.type !== 'info' && Array.isArray(x.sets) && x.sets.some(s => !s.done));
+        if (!activeMembers.length) continue;
+        const warmMembers = activeMembers.filter(x => x.sets.some(s => !s.done && s.warmup));
+        const pool = warmMembers.length ? warmMembers : activeMembers;
+        const countFn = warmMembers.length
+          ? x => x.sets.filter(s => s && s.done && s.warmup).length
+          : x => x.sets.filter(isWork).length;
+        let best = pool[0];
+        let bestDone = countFn(best);
+        for (let m = 1; m < pool.length; m++) {
+          const dCount = countFn(pool[m]);
+          if (dCount < bestDone) { best = pool[m]; bestDone = dCount; }
+        }
+        return { it: best, i: best.sets.findIndex(s => !s.done) };
+      }
+      const i = (it.sets || []).findIndex(s => !s.done);
+      if (i >= 0) return { it, i };
+    }
+    return null;
+  }
+  function shouldStartFullRest(w, completedItem) {
+    const nxt = nextActiveSet(w);
+    if (!w || !completedItem || !nxt) return { fullRest: true, next: nxt };
+    const labels = supersetLabels(w.items);
+    const curIdx = w.items.indexOf(completedItem);
+    const nxtIdx = w.items.indexOf(nxt.it);
+    const curLb = labels[curIdx], nxtLb = labels[nxtIdx];
+    if (curLb && nxtLb && curLb.group === nxtLb.group && nxtIdx > curIdx) {
+      return { fullRest: false, next: nxt, supersetNextTag: nxtLb.tag };
+    }
+    return { fullRest: true, next: nxt, supersetNextTag: nxtLb ? nxtLb.tag : null };
+  }
+
+  // ---------- revision-keyed WeakMap cache for exerciseHistory & bests (<2ms for 220+ exercises) ----------
+  const _histCache = new WeakMap();
+  function bumpRev(db) {
+    if (db && typeof db === 'object') {
+      Object.defineProperty(db, '_rev', { value: ((db._rev || 0) + 1) | 0, writable: true, configurable: true, enumerable: false });
+    }
+    return db;
+  }
+  function workoutsRev(db) {
+    const ws = db && db.workouts;
+    if (!Array.isArray(ws)) return 0;
+    const n = ws.length;
+    const bLen = Array.isArray(db.body) ? db.body.length : 0;
+    const bLast = bLen && db.body[bLen - 1] ? (Number(db.body[bLen - 1].kg) * 10) | 0 : 0;
+    if (db._rev !== undefined) {
+      const last = n ? ws[n - 1] : null;
+      const lItems = last && last.items ? last.items.length : 0;
+      return ((db._rev * 2654435761) ^ (n << 10) ^ (lItems << 4) ^ (last && last.status === 'done' ? 1 : 0) ^ (bLen << 18) ^ bLast) >>> 0;
+    }
+    let h = (n * 2654435761) ^ (bLen << 16) ^ bLast;
+    for (let i = 0; i < n; i++) {
+      const w = ws[i];
+      if (!w || w.status !== 'done') continue;
+      const items = w.items;
+      const m = items ? items.length : 0;
+      h = Math.imul(h ^ ((m << 6) + i), 16777619);
+      for (let j = 0; j < m; j++) {
+        const it = items[j], sets = it && it.sets;
+        const sLen = sets ? sets.length : 0;
+        let d = (sLen << 8) ^ (it.exerciseId ? it.exerciseId.length : 0);
+        for (let k = 0; k < sLen; k++) if (sets[k] && sets[k].done) d += (k + 1) * 17;
+        h = Math.imul(h ^ d, 16777619);
+      }
+    }
+    return h >>> 0;
+  }
+  function ensureHistEntry(db) {
+    const rev = workoutsRev(db);
+    let entry = _histCache.get(db);
+    if (!entry || entry.rev !== rev) {
+      const byEx = new Map();
+      for (const w of sortedDesc(finished(db))) {
+        for (const it of (w.items || [])) {
+          if (it.exerciseId && Array.isArray(it.sets) && it.sets.some(isDone)) {
+            let arr = byEx.get(it.exerciseId);
+            if (!arr) { arr = []; byEx.set(it.exerciseId, arr); }
+            arr.push({ workout: w, item: it });
+          }
+        }
+      }
+      entry = { rev, byEx, bests: new Map() };
+      _histCache.set(db, entry);
+    }
+    return entry;
+  }
+
+  function exerciseHistory(db, exId, excludeId) {
+    if (!db || !Array.isArray(db.workouts)) return [];
+    const entry = ensureHistEntry(db);
+    const hit = entry.byEx.get(exId);
+    if (!hit || !hit.length) return [];
+    return excludeId ? hit.filter(x => x.workout.id !== excludeId) : hit.slice();
+  }
+  function lastPerformance(db, exId, excludeId) {
+    if (!db || !Array.isArray(db.workouts)) return null;
+    if (!excludeId) {
+      const hit = ensureHistEntry(db).byEx.get(exId);
+      return (hit && hit[0]) || null;
+    }
+    return exerciseHistory(db, exId, excludeId)[0] || null;
+  }
 
   function bests(db, exId, excludeId) {
+    if (!excludeId && db && Array.isArray(db.workouts)) {
+      const entry = ensureHistEntry(db);
+      const cached = entry.bests.get(exId);
+      if (cached) return { e1rm: cached.e1rm, kg: cached.kg, reps: cached.reps };
+      const hit = entry.byEx.get(exId) || [];
+      let e = null, kg = null, reps = null;
+      for (let i = 0; i < hit.length; i++) {
+        const { workout, item } = hit[i];
+        const bw = item.type === 'bodyweight' ? recentBodyWeight(db, workout.date) : null;
+        for (const s of item.sets) {
+          if (!isWork(s)) continue;
+          const v = e1rm(s, item.type, bw);
+          if (v !== null && (e === null || v > e)) e = v;
+          const k = num(s.kg);
+          if (k !== null && (kg === null || k > kg)) kg = k;
+          const r = setReps(s, item.type);
+          if (r !== null && (reps === null || r > reps)) reps = r;
+        }
+      }
+      const res = { e1rm: e, kg, reps };
+      entry.bests.set(exId, res);
+      return { e1rm: e, kg, reps };
+    }
     let e = null, kg = null, reps = null;
-    for (const { item } of exerciseHistory(db, exId, excludeId)) {
+    for (const { workout, item } of exerciseHistory(db, exId, excludeId)) {
+      const bw = item.type === 'bodyweight' ? recentBodyWeight(db, workout.date) : null;
       for (const s of item.sets) {
         if (!isWork(s)) continue;
-        const v = e1rm(s, item.type);
+        const v = e1rm(s, item.type, bw);
         if (v !== null && (e === null || v > e)) e = v;
         const k = num(s.kg);
         if (k !== null && (kg === null || k > kg)) kg = k;
@@ -163,12 +379,13 @@
   function detectPR(db, workout, item, set) {
     if (!isWork(set)) return [];
     const b = bests(db, item.exerciseId, workout.id);
+    const bw = item.type === 'bodyweight' ? recentBodyWeight(db, workout.date) : null;
     // also compare with earlier sets in this same workout
     for (const it of workout.items) {
       if (it.exerciseId !== item.exerciseId) continue;
       for (const s of it.sets) {
         if (s === set || !isWork(s)) continue;
-        const v = e1rm(s, it.type); if (v !== null && (b.e1rm === null || v > b.e1rm)) b.e1rm = v;
+        const v = e1rm(s, it.type, bw); if (v !== null && (b.e1rm === null || v > b.e1rm)) b.e1rm = v;
         const k = num(s.kg); if (k !== null && (b.kg === null || k > b.kg)) b.kg = k;
         const r = setReps(s, it.type); if (r !== null && (b.reps === null || r > b.reps)) b.reps = r;
       }
@@ -176,7 +393,7 @@
     const hasHistory = exerciseHistory(db, item.exerciseId, workout.id).length > 0;
     if (!hasHistory) return [];
     const out = [];
-    const v = e1rm(set, item.type), k = num(set.kg), r = setReps(set, item.type);
+    const v = e1rm(set, item.type, bw), k = num(set.kg), r = setReps(set, item.type);
     if (v !== null && b.e1rm !== null && v > b.e1rm) out.push({ kind: 'e1rm', value: v, prev: b.e1rm });
     if (k !== null && k > 0 && b.kg !== null && k > b.kg) out.push({ kind: 'kg', value: k, prev: b.kg });
     if ((item.type === 'bodyweight' || item.type === 'band') && r !== null && b.reps !== null && r > b.reps && !k) out.push({ kind: 'reps', value: r, prev: b.reps });
@@ -306,9 +523,10 @@
   function e1rmSeries(db, exId) {
     const pts = [];
     for (const { workout, item } of exerciseHistory(db, exId).reverse()) {
+      const bw = item.type === 'bodyweight' ? recentBodyWeight(db, workout.date) : null;
       let best = null, top = null;
       for (const s of item.sets.filter(isWork)) {
-        const v = e1rm(s, item.type); if (v !== null && (best === null || v > best)) best = v;
+        const v = e1rm(s, item.type, bw); if (v !== null && (best === null || v > best)) best = v;
         const k = num(s.kg); if (k !== null && (top === null || k > top)) top = k;
       }
       const reps = Math.max(0, ...item.sets.filter(isWork).map(s => setReps(s, item.type) || 0));
@@ -350,7 +568,7 @@
             muscle: ((exMap[it.exerciseId] || {}).muscles || [])[0] || '', set: n, warmup: s.warmup ? 1 : 0,
             kg: num(s.kg), reps: num(s.reps), reps_b: num(s.repsB), rir: num(s.rir), rir_b: num(s.rirB), band: s.band || '',
             seconds: num(s.sec), minutes: num(s.min), km: num(s.km), rpe: num(s.rpe),
-            volume_kg: setVolume(s, it.type) || '', e1rm_kg: e1rm(s, it.type), set_time: s.at || '',
+            volume_kg: setVolume(s, it.type) || '', e1rm_kg: e1rm(s, it.type, it.type === 'bodyweight' ? recentBodyWeight(db, w.date) : null), set_time: s.at || '',
             workout_start: w.startedAt || '', duration_min: durationOf(w), session_rpe: num(w.rpe), sleep_h: num(w.sleepH),
             body_kg: bodyOn(w.date), set_note: s.note || '', exercise_note: it.note || '', workout_note: w.notes || '',
           };
@@ -382,6 +600,14 @@
   }
 
   // ---------- import ----------
+  function safeId(v, prefix = 'id') {
+    const s = String(v == null ? '' : v).replace(/[<>"'`&\\\r\n\0]/g, '_').trim();
+    return s || uid(prefix);
+  }
+  function safeDate(v, fallback) {
+    const m = String(v == null ? '' : v).trim().match(/^(\d{4}-\d{2}-\d{2})/);
+    return m ? m[1] : (fallback || localDate());
+  }
   function parseBackup(raw, seed) {
     if (raw && raw.type === 'GymLogBackup' && raw.data) {
       const d = raw.data;
@@ -396,7 +622,32 @@
   function normalizeDB(d) {
     const db = Object.assign(emptyDB(), d);
     db.settings = Object.assign(defaultSettings(), d.settings || {});
+    db.exercises = Array.isArray(d.exercises) ? d.exercises : [];
+    for (const e of db.exercises) if (e && typeof e === 'object') e.id = safeId(e.id, 'x');
+    db.templates = Array.isArray(d.templates) ? d.templates : [];
+    for (const t of db.templates) {
+      if (!t || typeof t !== 'object') continue;
+      t.id = safeId(t.id, 't');
+      if (Array.isArray(t.items)) {
+        for (const it of t.items) if (it && typeof it === 'object' && it.exerciseId != null) it.exerciseId = safeId(it.exerciseId, 'x');
+      }
+    }
+    db.workouts = Array.isArray(d.workouts) ? d.workouts : [];
+    for (const w of db.workouts) {
+      if (!w || typeof w !== 'object') continue;
+      w.id = safeId(w.id, 'w');
+      w.date = safeDate(w.date);
+      if (w.templateId) w.templateId = safeId(w.templateId, 't');
+      if (Array.isArray(w.items)) {
+        for (const it of w.items) {
+          if (!it || typeof it !== 'object') continue;
+          it.id = safeId(it.id, 'i');
+          if (it.exerciseId != null) it.exerciseId = safeId(it.exerciseId, 'x');
+        }
+      }
+    }
     db.body = Array.isArray(d.body) ? d.body : [];
+    for (const b of db.body) if (b && typeof b === 'object') b.date = safeDate(b.date);
     db.profile = Object.assign({ sex: 'male', heightCm: null, age: null }, d.profile || {});
     db.nutrition = Object.assign({ goal: 'maintain', proteinPerKg: null, days: {} }, d.nutrition || {});
     db.health = Object.assign({ days: {}, sessions: [], lastSync: null }, d.health || {});
@@ -435,8 +686,8 @@
       }
       const ts = rec.timestamp || (items[0] && items[0].sets[0] && items[0].sets[0].at) || null;
       return {
-        id: rec.id ? 'v4-' + rec.id : uid('w'), status: 'done', templateId: t ? t.id : null, name: (t ? t.name : rec.session) + (isDraft ? ' (nháp v4)' : ''),
-        date: rec.date, startedAt: ts, endedAt: ts, durationMin: num(rec.duration), rpe: num(rec.rpe), sleepH: num(rec.sleep),
+        id: rec.id ? 'v4-' + safeId(rec.id, 'w') : uid('w'), status: 'done', templateId: t ? t.id : null, name: (t ? t.name : String(rec.session || '')) + (isDraft ? ' (nháp v4)' : ''),
+        date: safeDate(rec.date), startedAt: ts, endedAt: ts, durationMin: num(rec.duration), rpe: num(rec.rpe), sleepH: num(rec.sleep),
         notes: rec.notes || '', items, source: isDraft ? 'v4-draft' : 'v4',
       };
     };
@@ -693,7 +944,14 @@
       const z = [v.warm_up_hr_zone_duration, v.fat_burning_hr_zone_duration, v.aerobic_hr_zone_duration, v.anaerobic_hr_zone_duration, v.extreme_hr_zone_duration];
       if (z.some(x => x)) o.hrZonesMin = z.map(x => Math.round((x || 0) / 60));
     }
-    for (const r of live(data.restRaw)) { const v = miJson(r.value); if (v.bpm && v.date_time) { const o = day(miDay(v.date_time)); if (!o.restHr || o.restSrc !== 'mi') { o.restHr = v.bpm; o.restHrEst = false; o.restSrc = 'mi'; } } }
+    for (const r of live(data.restRaw)) {
+      const v = miJson(r.value);
+      const dt = v.date_time || r.time;
+      if (v.bpm && dt) {
+        const o = day(localDate(new Date(dt > 1e11 ? dt : dt * 1000)));
+        if (!o.restHr || o.restSrc !== 'mi') { o.restHr = v.bpm; o.restHrEst = false; o.restSrc = 'mi'; }
+      }
+    }
     // raw HR (per minute) -> hourly [min, max, avg] in local time
     const hours = {};
     const hrPts = [];
@@ -807,7 +1065,7 @@
     const kg = latestWeight(db, date), t = tdee(db, date);
     return {
       goal: n.goal || 'maintain', kg, tdee: t,
-      kcal: t ? Math.round((t.value + g.kcal) / 10) * 10 : null,
+      kcal: num(n.customKcal) || (t ? Math.round((t.value + g.kcal) / 10) * 10 : null),
       protein: kg ? Math.round(kg * (n.proteinPerKg || g.protein)) : null,
       trend: weightTrend(db, 21, date),
     };
@@ -836,8 +1094,9 @@
 
   const api = {
     SCHEMA, TYPES, MUSCLES, uid, localDate, parseDate, addDays, weekStart, num, round1, clone, byId,
-    emptyDB, seedDB, mergeSeed, normalizeDB, newWorkout, newItem, isDone, isWork, setReps, e1rm, setVolume, setFilled, describeSet,
-    finished, sortedDesc, exerciseHistory, lastPerformance, bests, detectPR, suggestion, workoutStats, durationOf,
+    emptyDB, seedDB, mergeSeed, normalizeDB, newWorkout, newItem, isDone, isWork, setReps, e1rm, recentBodyWeight, setVolume, setFilled, describeSet,
+    finished, sortedDesc, bumpRev, exerciseHistory, lastPerformance, bests, detectPR, suggestion, workoutStats, durationOf,
+    supersetLabels, normalizeSupersetGroups, toggleSuperset, nextActiveSet, shouldStartFullRest,
     muscleSetsByWeek, e1rmSeries, streakWeeks, CSV_COLS, toCSV, backupJSON, summaryText, parseBackup, importLegacyV4, mergeWorkouts,
     nextTemplate, ownedDumbbells, isDumbbellName, migrateProgramV2,
     sleepByNight, ingestHealth, ingestMiCloud, matchSession, fillFromHealth, readiness, median, HR_ZONES, maxHrFor, zoneOf, zoneMinutes,

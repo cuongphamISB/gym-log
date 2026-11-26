@@ -1,0 +1,976 @@
+/* ==========================================================================
+   Gym Log — Responsive Layout, Themes, Side Inspector & Gym Stand HUD
+   - < 768px: 100% faithful to dark #0a0c0f + #d4ff3a phone layout
+   - <= 360px: tighter fluid spacing so One-Tap Dock (.dock) never clips
+   - Themes: [data-theme="dark"] (default), [data-theme="oled"], [data-theme="light"]
+   - >= 768px: Left Navigation Rail + 1060px 2-column grids (iPad / Z Fold / Tablets)
+   - >= 1180px: 1340px workspace + persistent #side-panel right inspector
+   - body.hud-mode: Gym Stand Landscape HUD for across-the-bench viewing
+   ========================================================================== */
+
+/* ---------- 1. Theme Tokens ---------- */
+:root,
+[data-theme="dark"] {
+  --bg: #0a0c0f;
+  --s1: #13161b;
+  --s2: #1a1e25;
+  --s3: #232833;
+  --line: #272c35;
+  --tx: #eef1f5;
+  --mut: #8d95a3;
+  --dim: #5d6573;
+  --acc: #d4ff3a;
+  --acc-ink: #0b0d10;
+  --acc-soft: rgba(212, 255, 58, 0.12);
+  --acc-border: rgba(212, 255, 58, 0.45);
+  --pr: #ffb627;
+  --pr-soft: rgba(255, 182, 39, 0.14);
+  --ok: #3ddc97;
+  --ok-soft: rgba(61, 220, 151, 0.13);
+  --bad: #ff6b6b;
+  --info: #7cb8ff;
+  --glass: rgba(10, 12, 15, 0.92);
+  --glass-head: rgba(10, 12, 15, 0.94);
+  --glass-dock: rgba(19, 22, 27, 0.97);
+  --hero-bg: linear-gradient(160deg, #1b2210 0%, #13161b 55%);
+  --hero-border: #2f3a18;
+  --rest-bg: #1d2410;
+  --rest-border: #3d4d14;
+  --rest-over-bg: #2b1f0a;
+  --rest-over-border: #6b4b10;
+  --rail-w: 0px;
+  --side-w: 0px;
+  color-scheme: dark;
+}
+
+/* Pure #000000 AMOLED battery saver */
+[data-theme="oled"] {
+  --bg: #000000;
+  --s1: #06080b;
+  --s2: #0d1015;
+  --s3: #151922;
+  --line: #1c212b;
+  --tx: #f4f7fb;
+  --mut: #8e97a6;
+  --dim: #586170;
+  --acc: #d4ff3a;
+  --acc-ink: #050608;
+  --acc-soft: rgba(212, 255, 58, 0.14);
+  --acc-border: rgba(212, 255, 58, 0.5);
+  --pr: #ffc038;
+  --pr-soft: rgba(255, 192, 56, 0.15);
+  --ok: #3ddc97;
+  --ok-soft: rgba(61, 220, 151, 0.14);
+  --bad: #ff6b6b;
+  --info: #7cb8ff;
+  --glass: rgba(0, 0, 0, 0.96);
+  --glass-head: rgba(0, 0, 0, 0.96);
+  --glass-dock: rgba(4, 6, 8, 0.98);
+  --hero-bg: linear-gradient(160deg, #121808 0%, #000000 62%);
+  --hero-border: #283312;
+  --rest-bg: #101606;
+  --rest-border: #344410;
+  --rest-over-bg: #1c1304;
+  --rest-over-border: #5e410c;
+  color-scheme: dark;
+}
+
+/* Crisp daylight #f4f6f8 with high-contrast dark text & deep emerald/lime accents */
+[data-theme="light"] {
+  --bg: #f4f6f8;
+  --s1: #ffffff;
+  --s2: #edf1f5;
+  --s3: #e2e7ee;
+  --line: #d4dce6;
+  --tx: #0f172a;
+  --mut: #475569;
+  --dim: #64748b;
+  --acc: #15803d;
+  --acc-ink: #ffffff;
+  --acc-soft: rgba(21, 128, 61, 0.11);
+  --acc-border: rgba(21, 128, 61, 0.42);
+  --pr: #b45309;
+  --pr-soft: rgba(180, 83, 9, 0.12);
+  --ok: #059669;
+  --ok-soft: rgba(5, 150, 105, 0.12);
+  --bad: #dc2626;
+  --info: #0284c7;
+  --glass: rgba(244, 246, 248, 0.93);
+  --glass-head: rgba(244, 246, 248, 0.95);
+  --glass-dock: rgba(255, 255, 255, 0.97);
+  --hero-bg: linear-gradient(160deg, #e6f6ec 0%, #ffffff 62%);
+  --hero-border: #b5e0c3;
+  --rest-bg: #ecfdf3;
+  --rest-border: #86efac;
+  --rest-over-bg: #fffbeb;
+  --rest-over-border: #fcd34d;
+  color-scheme: light;
+}
+
+/* Apply theme surface overrides cleanly without altering <768px dark defaults */
+[data-theme="oled"] .nav,
+[data-theme="light"] .nav {
+  background: var(--glass);
+}
+[data-theme="oled"] .page-head,
+[data-theme="light"] .page-head {
+  background: var(--glass-head);
+}
+[data-theme="oled"] .dock,
+[data-theme="light"] .dock {
+  background: var(--glass-dock);
+}
+[data-theme="oled"] .hero,
+[data-theme="light"] .hero {
+  background: var(--hero-bg);
+  border-color: var(--hero-border);
+}
+[data-theme="oled"] .rest,
+[data-theme="oled"] .dock-rest,
+[data-theme="light"] .rest,
+[data-theme="light"] .dock-rest {
+  background: var(--rest-bg);
+  border-color: var(--rest-border);
+}
+[data-theme="oled"] .rest.over,
+[data-theme="oled"] .dock-rest.over,
+[data-theme="light"] .rest.over,
+[data-theme="light"] .dock-rest.over {
+  background: var(--rest-over-bg);
+  border-color: var(--rest-over-border);
+}
+
+[data-theme="light"] .card,
+[data-theme="light"] .list,
+[data-theme="light"] .ex,
+[data-theme="light"] .stat,
+[data-theme="light"] .tpl,
+[data-theme="light"] .hcard {
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+[data-theme="light"] .dock {
+  box-shadow: 0 -8px 26px rgba(15, 23, 42, 0.09);
+}
+[data-theme="light"] .rest {
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.12);
+}
+[data-theme="light"] .toast {
+  background: #ffffff;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.14);
+}
+[data-theme="light"] .toast.pr {
+  background: #fffbeb;
+  border-color: #f59e0b;
+  color: #92400e;
+}
+[data-theme="light"] .hero .ex-preview span {
+  background: rgba(15, 23, 42, 0.06);
+  color: #1e293b;
+}
+[data-theme="light"] .chip.on,
+[data-theme="light"] .drir button.on {
+  border-color: var(--acc-border);
+}
+[data-theme="light"] .hint {
+  background: var(--acc-soft);
+  color: #14532d;
+}
+[data-theme="light"] .hint.up {
+  background: var(--pr-soft);
+  color: #92400e;
+}
+[data-theme="light"] .sets .idx button.w {
+  background: rgba(180, 83, 9, 0.14);
+  color: var(--pr);
+}
+[data-theme="light"] .sets input::placeholder {
+  color: #94a3b8;
+}
+[data-theme="light"] .sets tr.done .ok button {
+  background: var(--ok);
+  color: #ffffff;
+}
+[data-theme="light"] .sets tr.cur td input {
+  border-color: var(--acc-border);
+}
+[data-theme="light"] .notice {
+  background: #fffbeb;
+  border-color: #fcd34d;
+  color: #92400e;
+}
+[data-theme="light"] .notice.info {
+  background: #f0f9ff;
+  border-color: #bae6fd;
+  color: #075985;
+}
+[data-theme="light"] details.acc ul {
+  color: #334155;
+}
+[data-theme="light"] .heat i.l1 {
+  background: #86efac;
+}
+[data-theme="light"] .heat i.l2 {
+  background: #22c55e;
+}
+[data-theme="light"] .heat i.l3 {
+  background: #15803d;
+}
+
+/* ---------- 2. Base Multi-Viewport Containers (< 768px defaults) ---------- */
+/* Prevent grid/flex children (e.g. .chips inside .grid2 on 320px) from overflowing viewport */
+.grid2 > *,
+.grid3 > * {
+  min-width: 0;
+}
+.row > .inp {
+  min-width: 0;
+  flex: 1 1 0;
+}
+.ex-foot .btn {
+  white-space: nowrap;
+  flex: 1 1 auto;
+}
+.btn svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+
+/* Keep exercise titles wide & readable on phones when 6-icon .ex-tools bar is present */
+@media (max-width: 600px) {
+  .ex-h {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .ex-h > .grow {
+    flex: 1 1 calc(100% - 64px);
+    min-width: 150px;
+  }
+  .ex-h > .ex-tools {
+    width: 100%;
+    justify-content: flex-end;
+    gap: 6px;
+    padding-top: 6px;
+    border-top: 1px solid var(--line);
+  }
+}
+
+/* Stack seamlessly on phones so < 768px stays 100% faithful to original flow */
+.dashboard-2col,
+.workout-split,
+.library-split {
+  display: block;
+}
+
+/* Side inspector hidden on phones & tablets unless explicitly opened as sheet */
+#side-panel {
+  display: none;
+}
+#side-panel.open {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: var(--bg);
+  overflow-y: auto;
+  padding: calc(var(--safe-t) + 14px) 16px calc(32px + var(--safe-b));
+}
+
+/* Shared component helpers (Supersets, Plate Calculator, Muscle Map) */
+.superset-group,
+.ss-group {
+  position: relative;
+  border-left: 3px solid var(--acc);
+  padding-left: 10px;
+  margin-bottom: 12px;
+  border-radius: 4px 0 0 4px;
+}
+.ss-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  background: var(--acc-soft);
+  color: var(--acc);
+}
+.muscle-map {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  align-items: center;
+}
+.muscle-map svg {
+  width: 100%;
+  max-height: 220px;
+  height: auto;
+  display: block;
+  margin: 0 auto;
+}
+.plate-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 76px;
+  padding: 10px 8px;
+  border-radius: var(--r-sm);
+  background: var(--s2);
+  border: 1px solid var(--line);
+  overflow-x: auto;
+}
+.plate-sleeve {
+  width: 28px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--dim);
+  flex: none;
+}
+.plate-disc {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  padding: 0 4px;
+  border-radius: 5px;
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--acc-ink);
+  background: var(--acc);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 3. Narrow Phones / Cover Screens (<= 360px) ---------- */
+/* Tighter fluid spacing so One-Tap Dock (.dock) & set rows never clip */
+@media (max-width: 360px) {
+  #app {
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+  .page-in {
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+  .page-head {
+    margin-left: -10px;
+    margin-right: -10px;
+    padding-left: 10px;
+    padding-right: 10px;
+    gap: 8px;
+  }
+  .topbar h1 {
+    font-size: 23px;
+  }
+  .nav {
+    padding-left: 4px;
+    padding-right: 4px;
+  }
+  .nav button {
+    font-size: 9.5px;
+    gap: 1px;
+  }
+  .nav button svg {
+    width: 20px;
+    height: 20px;
+  }
+  .card {
+    padding: 13px 12px;
+  }
+  .stats {
+    gap: 6px;
+  }
+  .stat {
+    padding: 10px 8px;
+  }
+  .stat .v {
+    font-size: 20px;
+  }
+  /* Set table fit */
+  .sets {
+    padding: 0 4px;
+  }
+  .sets td,
+  .sets th {
+    padding: 0 2px;
+  }
+  .sets .idx {
+    width: 28px;
+  }
+  .sets .idx button {
+    width: 26px;
+    height: 28px;
+    font-size: 12px;
+  }
+  .sets .prev {
+    max-width: 50px;
+    font-size: 11px;
+  }
+  .sets input {
+    height: 38px;
+    font-size: 15px;
+  }
+  .sets .ok {
+    width: 38px;
+  }
+  .sets .ok button {
+    width: 36px;
+    height: 38px;
+  }
+  /* One-Tap Dock fluid anti-clipping */
+  .dock {
+    padding: 8px 10px calc(8px + var(--safe-b));
+  }
+  .dock-head {
+    gap: 6px;
+    margin-bottom: 6px;
+  }
+  .dock-head b {
+    font-size: 13.5px;
+    max-width: 52%;
+  }
+  .dock-main {
+    gap: 6px;
+  }
+  .dock-ctrls {
+    gap: 5px;
+  }
+  .dstep {
+    min-height: 50px;
+    border-radius: 12px;
+  }
+  .dstep > button {
+    width: clamp(26px, 8.2vw, 32px);
+    font-size: 20px;
+  }
+  .dval input {
+    font-size: clamp(16px, 4.8vw, 19px);
+  }
+  .dval small {
+    font-size: 9.5px;
+  }
+  .dock-ok {
+    width: clamp(50px, 15.5vw, 60px);
+    border-radius: 13px;
+  }
+  .dock-ok svg {
+    width: 26px;
+    height: 26px;
+  }
+  .drir {
+    gap: 4px;
+    margin-top: 6px;
+  }
+  .drir button {
+    flex: 1;
+    min-width: 0;
+    min-height: 32px;
+    padding: 0 4px;
+    font-size: 12.5px;
+  }
+  .dock-rest {
+    gap: 5px;
+    padding: 5px 8px;
+    margin-bottom: 8px;
+  }
+  .dock-rest b {
+    font-size: 18px;
+  }
+  .dock-rest .btn {
+    min-height: 30px;
+    padding: 0 8px;
+    font-size: 12px;
+  }
+  .rest {
+    left: 8px;
+    right: 8px;
+    padding: 8px 10px;
+    gap: 6px;
+  }
+  .rest .clock {
+    font-size: 24px;
+    min-width: 72px;
+  }
+  .rest .btn {
+    min-height: 36px;
+    padding: 0 9px;
+    font-size: 12.5px;
+  }
+}
+
+/* ---------- 4. Tablets & Unfolded Foldables (>= 768px) ---------- */
+@media (min-width: 768px) {
+  :root {
+    --rail-w: 88px;
+  }
+
+  body {
+    padding-left: var(--rail-w);
+  }
+
+  /* Vertical Left Navigation Rail */
+  #nav,
+  .nav {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    right: auto;
+    width: var(--rail-w);
+    z-index: 35;
+    border-top: 0;
+    border-right: 1px solid var(--line);
+    padding: calc(var(--safe-t) + 18px) 8px calc(18px + var(--safe-b));
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    align-items: center;
+  }
+  .nav-in {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 100%;
+    max-width: none;
+  }
+  .nav button {
+    width: 100%;
+    min-height: 60px;
+    padding: 8px 4px;
+    border-radius: 14px;
+    font-size: 11px;
+    gap: 4px;
+    justify-content: center;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .nav button:hover {
+    background: var(--s2);
+    color: var(--tx);
+  }
+  .nav button.on {
+    background: var(--acc-soft);
+    color: var(--acc);
+  }
+
+  /* Widen main workspace & overlay pages to 1060px */
+  #app {
+    max-width: 1060px;
+    padding: calc(var(--safe-t) + 14px) 28px calc(48px + var(--safe-b));
+  }
+  .page {
+    left: var(--rail-w);
+    right: 0;
+  }
+  .page-in {
+    max-width: 1060px;
+    padding: 0 28px calc(136px + var(--safe-b));
+  }
+  .page-head {
+    margin-left: -28px;
+    margin-right: -28px;
+    padding-left: 28px;
+    padding-right: 28px;
+  }
+
+  /* Responsive 2-column grids for iPad / Android Tablets / Galaxy Z Fold */
+  .dashboard-2col {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px;
+    align-items: start;
+  }
+  .workout-split {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px;
+    align-items: start;
+  }
+  .workout-split:has(> .workout-side) {
+    grid-template-columns: minmax(0, 1.35fr) minmax(280px, 0.85fr);
+  }
+  .workout-split > .workout-side {
+    position: sticky;
+    top: 76px;
+  }
+  .library-split {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    gap: 20px;
+    align-items: start;
+  }
+  .library-split > .lib-detail,
+  .library-split > aside {
+    position: sticky;
+    top: 20px;
+    max-height: calc(100dvh - 40px);
+    overflow-y: auto;
+  }
+  .dashboard-2col > .span-2,
+  .dashboard-2col > .full,
+  .workout-split > .span-2,
+  .workout-split > .full,
+  .library-split > .span-2,
+  .library-split > .full {
+    grid-column: 1 / -1;
+  }
+
+  /* Multi-card grids scale cleanly on wider screens */
+  .tpl-grid {
+    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+    gap: 12px;
+  }
+  .mbar {
+    grid-template-columns: 112px 1fr 42px;
+  }
+  .sets .prev {
+    max-width: 120px;
+  }
+
+  /* Dock & Floating Rest Timer centered in workspace right of rail */
+  .dock {
+    left: var(--rail-w);
+    right: 0;
+    max-width: 720px;
+    border: 1px solid var(--line);
+    border-bottom: 0;
+    border-radius: 20px 20px 0 0;
+    padding: 12px 18px calc(12px + var(--safe-b));
+  }
+  .rest {
+    left: calc(var(--rail-w) + 20px);
+    right: 20px;
+    max-width: 600px;
+  }
+}
+
+/* ---------- 5. Desktop / Laptop (>= 1180px) ---------- */
+@media (min-width: 1180px) {
+  :root {
+    --rail-w: 96px;
+    --side-w: clamp(320px, 24vw, 368px);
+  }
+
+  /* Widen workspace up to 1340px */
+  #app {
+    max-width: 1340px;
+    padding: calc(var(--safe-t) + 20px) 36px calc(56px + var(--safe-b));
+  }
+  .page-in {
+    max-width: 1340px;
+    padding: 0 36px calc(140px + var(--safe-b));
+  }
+  .page-head {
+    margin-left: -36px;
+    margin-right: -36px;
+    padding-left: 36px;
+    padding-right: 36px;
+  }
+
+  .dashboard-2col {
+    grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr);
+    gap: 24px;
+  }
+  .workout-split,
+  .library-split {
+    gap: 24px;
+  }
+
+  /* Persistent #side-panel Right Inspector */
+  #side-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: var(--side-w);
+    z-index: 34;
+    background: var(--s1);
+    border-left: 1px solid var(--line);
+    padding: calc(var(--safe-t) + 20px) 18px calc(28px + var(--safe-b));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  #side-panel:empty {
+    display: none;
+  }
+  #side-panel .card {
+    background: var(--bg);
+    margin-bottom: 0;
+  }
+  [data-theme="light"] #side-panel {
+    background: #ffffff;
+  }
+  [data-theme="light"] #side-panel .card {
+    background: var(--bg);
+  }
+
+  /* Reserve right inspector space automatically when #side-panel is active */
+  body.has-side-panel,
+  body:has(#side-panel:not(:empty)) {
+    padding-right: var(--side-w);
+  }
+  body.has-side-panel .page,
+  body:has(#side-panel:not(:empty)) .page {
+    right: var(--side-w);
+  }
+  body.has-side-panel .dock,
+  body:has(#side-panel:not(:empty)) .dock {
+    right: var(--side-w);
+  }
+  body.has-side-panel .rest,
+  body:has(#side-panel:not(:empty)) .rest {
+    right: calc(var(--side-w) + 20px);
+  }
+}
+
+/* ---------- 6. Gym Stand Landscape HUD (body.hud-mode) ---------- */
+/* Giant readable rest clock & set controls for across-the-bench viewing */
+body.hud-mode {
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+}
+body.hud-mode #nav,
+body.hud-mode #side-panel {
+  display: none !important;
+}
+body.hud-mode .page {
+  left: 0 !important;
+  right: 0 !important;
+}
+
+/* Dedicated HUD container (if rendered) + enhanced .dock & .rest */
+body.hud-mode .hud-panel {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 18px;
+  min-height: calc(100dvh - 80px);
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 20px clamp(16px, 4vw, 40px);
+}
+body.hud-mode .hud-clock {
+  font-size: clamp(72px, 18vw, 168px);
+  font-weight: 900;
+  line-height: 0.95;
+  letter-spacing: -4px;
+  font-variant-numeric: tabular-nums;
+  color: var(--acc);
+  text-align: center;
+}
+body.hud-mode .hud-clock.over {
+  color: var(--pr);
+}
+
+/* Upgraded One-Tap Dock in HUD mode */
+body.hud-mode .dock {
+  left: 0 !important;
+  right: 0 !important;
+  max-width: none;
+  padding: 16px clamp(16px, 4vw, 40px) calc(16px + var(--safe-b));
+  border-radius: 26px 26px 0 0;
+  border-top: 2px solid var(--acc-border);
+}
+body.hud-mode .dock-rest {
+  padding: 14px 20px;
+  border-radius: 20px;
+  margin-bottom: 14px;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+body.hud-mode .dock-rest b,
+body.hud-mode #dockClock {
+  font-size: clamp(56px, 14vw, 128px);
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: -3px;
+  font-variant-numeric: tabular-nums;
+}
+body.hud-mode .dock-rest .btn {
+  min-height: 52px;
+  padding: 0 18px;
+  font-size: 17px;
+  border-radius: 14px;
+}
+body.hud-mode .dock-head {
+  margin-bottom: 12px;
+  gap: 14px;
+}
+body.hud-mode .dock-head b {
+  font-size: clamp(20px, 3.4vw, 30px);
+  max-width: 62%;
+}
+body.hud-mode .dock-head span {
+  font-size: clamp(15px, 2.2vw, 20px);
+}
+body.hud-mode .dock-main {
+  gap: 14px;
+}
+body.hud-mode .dock-ctrls {
+  gap: 12px;
+}
+body.hud-mode .dstep {
+  min-height: clamp(72px, 16vh, 100px);
+  border-radius: 18px;
+}
+body.hud-mode .dstep > button {
+  width: clamp(52px, 8vw, 76px);
+  font-size: 34px;
+}
+body.hud-mode .dval input {
+  font-size: clamp(30px, 5.5vw, 48px);
+  font-weight: 900;
+}
+body.hud-mode .dval small {
+  font-size: 13px;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+}
+body.hud-mode .dock-ok {
+  width: clamp(92px, 15vw, 136px);
+  border-radius: 20px;
+}
+body.hud-mode .dock-ok svg {
+  width: 46px;
+  height: 46px;
+}
+body.hud-mode .drir {
+  gap: 10px;
+  margin-top: 12px;
+}
+body.hud-mode .drir button {
+  min-width: 60px;
+  min-height: 46px;
+  font-size: 17px;
+  border-radius: 13px;
+}
+
+/* Floating Rest Timer in HUD mode (outside active workout dock) */
+body.hud-mode .rest {
+  left: 16px !important;
+  right: 16px !important;
+  max-width: 960px;
+  padding: 18px 24px;
+  border-radius: 24px;
+  gap: 16px;
+}
+body.hud-mode .rest .clock,
+body.hud-mode #restClock {
+  font-size: clamp(56px, 14vw, 128px);
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: -3px;
+  min-width: 170px;
+}
+body.hud-mode .rest .btn {
+  min-height: 52px;
+  padding: 0 18px;
+  font-size: 17px;
+  border-radius: 14px;
+}
+
+/* Sideways phone on a gym stand (short landscape viewport, e.g. 844x390) */
+@media (orientation: landscape) and (max-height: 560px) {
+  body.hud-mode .page-head {
+    z-index: 45;
+    padding-top: calc(var(--safe-t) + 6px);
+    padding-bottom: 6px;
+  }
+  body.hud-mode .hud-panel {
+    min-height: 0;
+    gap: 8px;
+    padding: 8px clamp(12px, 3vw, 28px) 180px;
+  }
+  body.hud-mode .hud-clock {
+    font-size: clamp(44px, 14vh, 84px);
+    letter-spacing: -2px;
+  }
+  body.hud-mode .dock {
+    display: grid;
+    grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.35fr);
+    grid-template-rows: auto auto auto;
+    column-gap: 16px;
+    row-gap: 6px;
+    align-items: center;
+    max-height: calc(100dvh - 56px);
+    padding: 8px clamp(12px, 3vw, 28px) calc(8px + var(--safe-b));
+  }
+  body.hud-mode .dock-rest {
+    grid-column: 1;
+    grid-row: 1 / span 3;
+    margin: 0;
+    height: 100%;
+    padding: 8px 10px;
+    gap: 6px;
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-content: center;
+    text-align: center;
+  }
+  body.hud-mode .dock-rest > .muted,
+  body.hud-mode .dock-rest > .grow {
+    display: none;
+  }
+  body.hud-mode .dock-rest b,
+  body.hud-mode #dockClock {
+    width: 100%;
+    font-size: clamp(34px, 10vh, 56px);
+  }
+  body.hud-mode .dock-rest .btn {
+    min-height: 34px;
+    padding: 0 10px;
+    font-size: 13.5px;
+    border-radius: 10px;
+  }
+  body.hud-mode .dock-head {
+    grid-column: 2;
+    margin-bottom: 0;
+  }
+  body.hud-mode .dock-head b {
+    font-size: clamp(16px, 4.2vh, 22px);
+  }
+  body.hud-mode .dock-head span {
+    font-size: 13px;
+  }
+  body.hud-mode .dock-main {
+    grid-column: 2;
+    gap: 8px;
+  }
+  body.hud-mode .dstep {
+    min-height: 52px;
+    border-radius: 14px;
+  }
+  body.hud-mode .dstep > button {
+    width: 42px;
+    font-size: 24px;
+  }
+  body.hud-mode .dval input {
+    font-size: 24px;
+  }
+  body.hud-mode .dock-ok {
+    width: 76px;
+    border-radius: 14px;
+  }
+  body.hud-mode .dock-ok svg {
+    width: 32px;
+    height: 32px;
+  }
+  body.hud-mode .drir {
+    grid-column: 2;
+    margin-top: 0;
+    gap: 6px;
+  }
+  body.hud-mode .drir button {
+    min-width: 44px;
+    min-height: 32px;
+    font-size: 14px;
+    border-radius: 10px;
+  }
+}

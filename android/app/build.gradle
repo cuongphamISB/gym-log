@@ -8,7 +8,7 @@ android {
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode = Integer.parseInt(System.getenv("VERSION_CODE") ?: "1")
-        versionName = System.getenv("VERSION_NAME") ?: "1.1.0"
+        versionName = System.getenv("VERSION_NAME") ?: "2.0.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -34,6 +34,19 @@ android {
             if (System.getenv("KEYSTORE_FILE")) signingConfig signingConfigs.release
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+        }
+    }
+    flavorDimensions = ["distribution"]
+    productFlavors {
+        sideload {
+            dimension "distribution"
+            // Default direct APK for Xiaomi 14 Ultra, GitHub Releases, Samsung Galaxy Store,
+            // Amazon Appstore, and IzzyOnDroid. Retains USE_EXACT_ALARM & com.xiaomi.wearable queries.
+        }
+        play {
+            dimension "distribution"
+            // Google Play App Bundle (.aab) target. Uses src/play/AndroidManifest.xml to strip
+            // USE_EXACT_ALARM, SCHEDULE_EXACT_ALARM, and unused Health Connect permissions.
         }
     }
 }

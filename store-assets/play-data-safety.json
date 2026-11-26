@@ -1,0 +1,130 @@
+{
+  "schemaVersion": "2026.1",
+  "app": {
+    "name": "Gym Log",
+    "packageName": "io.github.cuongphamisb.gymlog",
+    "flavor": "play",
+    "artifact": "GymLog-play.aab",
+    "privacyPolicyUrl": "https://cuongphamisb.github.io/gym-log/privacypolicy.html",
+    "bundledPrivacyPolicyAsset": "android/app/src/main/assets/public/privacypolicy.html",
+    "targetAudienceAges": "18_AND_OVER",
+    "containsAds": false,
+    "inAppPurchases": false,
+    "requiresAccount": false,
+    "developerBackendServers": false,
+    "androidAllowBackup": false
+  },
+  "dataSafetyQuestionnaire": {
+    "doesAppCollectOrShareRequiredUserDataTypes": false,
+    "rationaleForNoCollection": [
+      "Gym Log operates 100% offline-first with zero developer backend servers, zero analytics SDKs, zero crash reporters, and zero advertising SDKs.",
+      "Under Google Play Data Safety definitions, local-only storage on the user's device (IndexedDB workout logs, body weight, nutrition entries, and read-only Health Connect queries) does NOT constitute 'data collection' because no data is transmitted off the device to the developer.",
+      "Data only leaves the device when the user explicitly exports/shares a CSV or JSON backup file via the Android system share sheet, or when the user voluntarily configures their own API key in the optional BYOK AI Coach / scans a Xiaomi QR session directly with Xiaomi's servers."
+    ],
+    "securityPractices": {
+      "dataEncryptedInTransit": true,
+      "userCanRequestDataDeletion": "NOT_APPLICABLE_NO_ACCOUNT_OR_SERVER_STORAGE",
+      "localDataDeletionMechanism": "Users can delete any workout, body-weight entry, or full local database directly inside the app or via Android Settings -> Apps -> Gym Log -> Clear storage, and revoke Health Connect access via Settings -> Health Connect -> App permissions -> Gym Log."
+    },
+    "optionalUserInitiatedNetworkFlowsDisclosure": [
+      {
+        "feature": "Optional BYOK AI Coach (js/coach.js)",
+        "triggeredBy": "Explicit user tap on 'Đánh giá 6 tuần' or 'Gửi câu hỏi' after user enters their own API key",
+        "destination": "User-selected LLM API endpoint (Anthropic or custom OpenAI-compatible HTTPS URL)",
+        "payload": "6-week workout & readiness summary (no user name, email, or device identifiers)",
+        "developerAccess": "None (direct client-to-API HTTPS request)"
+      },
+      {
+        "feature": "Optional Xiaomi Mi Fitness Direct Sync (js/micloud.js, js/misync.js)",
+        "triggeredBy": "Explicit user QR scan with Xiaomi Scanner app",
+        "destination": "Official Xiaomi Health HTTPS endpoints (account.xiaomi.com / sg.hlth.io.mi.com)",
+        "payload": "Read-only fetch of user's own Xiaomi Watch sleep, resting HR, steps, and workout metrics",
+        "developerAccess": "None (token stored locally on device only; excluded from JSON backup exports)"
+      }
+    ]
+  },
+  "healthConnectDeclaration": {
+    "appCategory": "Fitness and wellness -> Workout / strength training & recovery tracker",
+    "writePermissionsRequested": [],
+    "historyPermission": {
+      "permission": "android.permission.health.READ_HEALTH_DATA_HISTORY",
+      "usedInCode": "js/health.js:14 & js/app.js:1256 (firstSync fetches 90 days)",
+      "playConsoleJustification": "Gym Log reads up to 90 days of historical sleep, resting heart rate, weight, and workout sessions on initial connection so users immediately see their multi-week recovery baseline (14-day resting HR delta), 21-day body-weight trend for TDEE nutrition targets, and historical watch workout heart-rate curves alongside their strength log."
+    },
+    "activeReadPermissions": [
+      {
+        "permission": "android.permission.health.READ_SLEEP",
+        "jsType": "sleep",
+        "playConsoleJustification": "Reads nightly sleep duration and sleep stages (deep, light, REM, awake) to render the daily sleep hypnogram, compute morning training readiness (Good / Moderate / Low), and offer a one-tap deloaded workout option after poor sleep."
+      },
+      {
+        "permission": "android.permission.health.READ_HEART_RATE",
+        "jsType": "heartRate",
+        "playConsoleJustification": "Reads hourly min/max/average heart rate for the Health tab and 30-second heart-rate samples during logged workouts to display time-in-zone curves and average/max workout BPM."
+      },
+      {
+        "permission": "android.permission.health.READ_RESTING_HEART_RATE",
+        "jsType": "restingHeartRate",
+        "playConsoleJustification": "Reads daily resting heart rate and compares it against the user's 14-day baseline to calculate morning training readiness and recovery trends."
+      },
+      {
+        "permission": "android.permission.health.READ_HEART_RATE_VARIABILITY",
+        "jsType": "heartRateVariability",
+        "playConsoleJustification": "Reads HRV (RMSSD/SDNN in ms) to display autonomic recovery trends in the Health tab and morning readiness card."
+      },
+      {
+        "permission": "android.permission.health.READ_STEPS",
+        "jsType": "steps",
+        "playConsoleJustification": "Reads daily and hourly step counts to display daily movement progress against the user's step goal in the Health tab."
+      },
+      {
+        "permission": "android.permission.health.READ_ACTIVE_CALORIES_BURNED",
+        "jsType": "calories",
+        "playConsoleJustification": "Reads daily active calories burned to display activity expenditure in the Health tab and match smartwatch calorie burn to strength/cardio workouts."
+      },
+      {
+        "permission": "android.permission.health.READ_TOTAL_CALORIES_BURNED",
+        "jsType": "totalCalories",
+        "playConsoleJustification": "Reads daily total energy expenditure (active + basal calories) so the Nutrition tracker calculates accurate daily calorie and protein targets for lean bulk, maintenance, or cut."
+      },
+      {
+        "permission": "android.permission.health.READ_WEIGHT",
+        "jsType": "weight",
+        "playConsoleJustification": "Reads smart-scale or Health Connect body-weight entries to track 21-day weight trends and compute g/kg protein and BMR/TDEE calorie targets."
+      },
+      {
+        "permission": "android.permission.health.READ_EXERCISE",
+        "jsType": "workouts",
+        "playConsoleJustification": "Reads smartwatch workout sessions (start/end time, duration, calories) to match wearable heart-rate curves and calorie burn with workouts logged in Gym Log."
+      }
+    ],
+    "strippedPermissionsInPlayFlavor": [
+      "android.permission.USE_EXACT_ALARM",
+      "android.permission.SCHEDULE_EXACT_ALARM",
+      "android.permission.health.READ_DISTANCE",
+      "android.permission.health.READ_RESPIRATORY_RATE",
+      "android.permission.health.READ_OXYGEN_SATURATION",
+      "android.permission.health.READ_VO2_MAX",
+      "android.permission.health.READ_BLOOD_PRESSURE",
+      "android.permission.health.READ_BLOOD_GLUCOSE",
+      "android.permission.health.READ_BODY_TEMPERATURE",
+      "android.permission.health.READ_HEIGHT",
+      "android.permission.health.READ_FLOORS_CLIMBED",
+      "android.permission.health.READ_BODY_FAT",
+      "android.permission.health.READ_BASAL_BODY_TEMPERATURE",
+      "android.permission.health.READ_BASAL_METABOLIC_RATE",
+      "android.permission.health.READ_MINDFULNESS",
+      "android.permission.health.READ_HYDRATION",
+      "android.permission.health.READ_NUTRITION"
+    ]
+  },
+  "appContentDeclarations": {
+    "ads": "No, my app does not contain ads",
+    "appAccess": "All functionality is available without special access (no login wall; works offline immediately on launch)",
+    "contentRatingIARC": "Everyone / Rated for 3+ (no violence, no user-generated social content, no gambling, no location sharing)",
+    "financialFeatures": "None",
+    "governmentApps": "No",
+    "covid19ContactTracing": "No",
+    "dataSafetyCsvReady": true
+  }
+}

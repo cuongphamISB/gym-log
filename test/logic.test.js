@@ -369,3 +369,450 @@ test('program v2: replaces only untouched GPT templates, adds exercises, halves 
   assert.equal(again.kgFixed, 0); assert.deepEqual(w.items[0].sets.map(s => +s.kg), [20, 40]);
   assert.equal(db.exercises.find(e => e.id === 'strength-b-0').name, 'Romanian Deadlift (tạ đơn)');
 });
+
+// =========================================================================
+// v2.0 Integration & Zero-Regression Suite
+// =========================================================================
+const fs = require('fs');
+const vm = require('vm');
+const { performance } = require('perf_hooks');
+const CatalogPro = require('../js/catalog-pro.js');
+const BodyMap = require('../js/body-map.js');
+const ProgramsPro = require('../js/programs-library.js');
+const GymTools = require('../js/tools-pro.js');
+const I18n = require('../js/i18n.js');
+const InstallGuide = require('../js/install-guide.js');
+
+function buildFullV2Seed() {
+  const ctx = { self: {} };
+  ctx.self.SEED = JSON.parse(JSON.stringify(SEED));
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'program.js'), 'utf8'), ctx);
+  CatalogPro.install(ctx.self.SEED);
+  return ctx.self.SEED;
+}
+
+test('zero-regression schema invariants: CSV_COLS === 30 and DAILY_COLS === 15', () => {
+  assert.equal(L.CSV_COLS.length, 30);
+  assert.equal(L.DAILY_COLS.length, 15);
+  assert.equal(L.CSV_COLS[0], 'date');
+  assert.equal(L.CSV_COLS[29], 'workout_note');
+  assert.equal(L.DAILY_COLS[0], 'date');
+  assert.equal(L.DAILY_COLS[14], 'hard_sets');
+});
+
+test('CatalogPro: installs 239 exercises (220+), enriches seed metadata, searches & finds 1-tap substitutes', () => {
+  const proSeed = buildFullV2Seed();
+  assert.ok(proSeed.exercises.length >= 220, `expected >= 220 exercises, got ${proSeed.exercises.length}`);
+  assert.equal(proSeed.exercises.length, 239);
+
+  // Existing user DB receives enriched metadata and new exercises without losing custom edits
+  const db = L.seedDB(SEED);
+  db.exercises[0].name = 'Custom Bench Name';
+  L.mergeSeed(db, proSeed);
+  assert.equal(db.exercises.length, 239);
+  assert.equal(db.exercises[0].name, 'Custom Bench Name');
+  assert.equal(db.exercises[0].equipment, 'dumbbell');
+  assert.equal(db.exercises[0].loadMode, 'per_side_db');
+
+  const homeSubs = CatalogPro.findSubstitutes('strength-a-0', proSeed.exercises, 'home');
+  assert.ok(homeSubs.length >= 2);
+  assert.ok(homeSubs.every(s => ['dumbbell', 'bodyweight', 'band', 'kettlebell'].includes(s.equipment)));
+
+  const gymSubs = CatalogPro.findSubstitutes('strength-a-0', proSeed.exercises, 'gym');
+  assert.ok(gymSubs.some(s => s.equipment === 'barbell' || s.equipment === 'machine'));
+
+  const viHits = CatalogPro.search('day nguc ta don', proSeed.exercises);
+  assert.ok(viHits.length >= 1);
+});
+
+test('exerciseHistory revision-keyed WeakMap cache renders 239 exercises in <2ms and invalidates on edits', () => {
+  const proSeed = buildFullV2Seed();
+  const db = L.seedDB(proSeed);
+  for (let d = 0; d < 50; d++) {
+    const date = L.addDays('2026-09-01', d);
+    const w = L.newWorkout(db, db.templates[d % 3], date);
+    for (const it of w.items) {
+      it.sets = [{ done: true, kg: 20 + (d % 5), reps: 10, rir: 2 }, { done: true, kg: 20 + (d % 5), reps: 9, rir: 1 }];
+    }
+    w.status = 'done';
+    w.endedAt = w.startedAt;
+    db.workouts.push(w);
+  }
+  // Prime revision-keyed cache (as app.js save()/bumpRev(db) does), then benchmark 239 exercise history + bests lookups
+  L.bumpRev(db);
+  L.exerciseHistory(db, proSeed.exercises[0].id);
+  const t0 = performance.now();
+  let nonEmpty = 0;
+  for (const ex of proSeed.exercises) {
+    if (L.exerciseHistory(db, ex.id).length) nonEmpty++;
+    L.bests(db, ex.id);
+  }
+  const elapsedMs = performance.now() - t0;
+  assert.ok(nonEmpty >= 10);
+  assert.ok(elapsedMs < 2, `expected <2ms cached lookup for ${proSeed.exercises.length} exercises, took ${elapsedMs.toFixed(3)}ms`);
+
+  // Mutating db.workouts + bumpRev (or length change) invalidates the cache immediately
+  const targetEx = proSeed.exercises.find(e => L.exerciseHistory(db, e.id).length === 0 && e.type === 'weight');
+  const wNew = L.newWorkout(db, null, '2026-11-25');
+  const itNew = L.newItem(db, targetEx);
+  itNew.sets = [{ done: true, kg: 30, reps: 8 }];
+  wNew.items.push(itNew); wNew.status = 'done'; wNew.endedAt = wNew.startedAt;
+  db.workouts.push(wNew);
+  assert.equal(L.exerciseHistory(db, targetEx.id).length, 1);
+});
+
+test('weighted pull-ups/dips e1RM uses (bodyweight + added kg) when db.body has recent weight', () => {
+  const proSeed = buildFullV2Seed();
+  const db = L.normalizeDB(L.seedDB(proSeed));
+  // Direct helper checks
+  assert.equal(L.e1rm({ kg: 15, reps: 5 }, 'bodyweight', 70), 99.2);
+  assert.equal(L.e1rm({ reps: 12 }, 'bodyweight', 70), null); // unweighted stays reps-only (no fake Dead Bug e1RM)
+  assert.equal(L.e1rm({ kg: 15, reps: 5 }, 'bodyweight', null), null);
+
+  // End-to-end DB bests, PR detection & CSV export with recent body weight
+  db.body.push({ date: '2026-11-20', kg: 68 });
+  const w1 = L.newWorkout(db, null, '2026-11-21');
+  const pullEx = db.exercises.find(e => e.id === 'x-pullup');
+  const it1 = L.newItem(db, pullEx, { sets: 1, repLow: 5, repHigh: 10, rest: 120 });
+  it1.sets = [{ done: true, kg: 10, reps: 6 }]; // (68 + 10) * (1 + 6/30) = 93.6
+  w1.items.push(it1); w1.status = 'done'; w1.endedAt = w1.startedAt;
+  db.workouts.push(w1);
+
+  assert.equal(L.bests(db, 'x-pullup').e1rm, 93.6);
+  const w2 = L.newWorkout(db, null, '2026-11-24');
+  const it2 = L.newItem(db, pullEx, { sets: 1, repLow: 5, repHigh: 10, rest: 120 });
+  it2.sets = [{ done: true, kg: 15, reps: 6 }]; // (68 + 15) * 1.2 = 99.6
+  w2.items.push(it2);
+  const prs = L.detectPR(db, w2, it2, it2.sets[0]);
+  assert.deepEqual(prs.map(p => p.kind).sort(), ['e1rm', 'kg']);
+  w2.status = 'done'; w2.endedAt = w2.startedAt; db.workouts.push(w2);
+  assert.ok(L.toCSV(db).includes(',99.6,'));
+});
+
+test('ingestMiCloud restRaw uses local calendar day instead of UTC day shift', () => {
+  const db = L.normalizeDB(L.seedDB(SEED));
+  const localEarlyMorning = Math.floor(new Date(2026, 10, 25, 0, 30, 0).getTime() / 1000); // Nov 25 00:30 local
+  L.ingestMiCloud(db, {
+    restRaw: [{ value: JSON.stringify({ bpm: 53, date_time: localEarlyMorning }) }],
+  });
+  assert.ok(db.health.days['2026-11-25'], 'expected restRaw bucketed into local day 2026-11-25');
+  assert.equal(db.health.days['2026-11-25'].restHr, 53);
+});
+
+test('Supersets: A1/A2 pairing, alternating dock order (A1 -> A2 without full rest, then full rest)', () => {
+  const db = L.seedDB(SEED);
+  const w = L.newWorkout(db, db.templates[0], '2026-11-25');
+  // Pair items 0 and 1 into Superset A (A1 / A2)
+  const linkRes = L.toggleSuperset(w.items, 0);
+  assert.equal(linkRes.linked, true);
+  const labels = L.supersetLabels(w.items);
+  assert.equal(labels[0].tag, 'A1');
+  assert.equal(labels[1].tag, 'A2');
+
+  // Initial dock set is A1 set 0
+  let cur = L.nextActiveSet(w);
+  assert.equal(cur.it, w.items[0]);
+  assert.equal(cur.i, 0);
+
+  // Complete A1 set 0 -> must alternate to A2 set 0 with fullRest === false!
+  w.items[0].sets[0].done = true;
+  const r1 = L.shouldStartFullRest(w, w.items[0]);
+  assert.equal(r1.fullRest, false);
+  assert.equal(r1.supersetNextTag, 'A2');
+  cur = L.nextActiveSet(w);
+  assert.equal(cur.it, w.items[1]);
+  assert.equal(cur.i, 0);
+
+  // Complete A2 set 0 -> round 1 complete! Wraps to A1 set 1 with fullRest === true!
+  w.items[1].sets[0].done = true;
+  const r2 = L.shouldStartFullRest(w, w.items[1]);
+  assert.equal(r2.fullRest, true);
+  assert.equal(r2.supersetNextTag, 'A1');
+  cur = L.nextActiveSet(w);
+  assert.equal(cur.it, w.items[0]);
+  assert.equal(cur.i, 1);
+
+  // Unlinking A1 cleans up orphan partner A2
+  const unlinkRes = L.toggleSuperset(w.items, 0);
+  assert.equal(unlinkRes.linked, false);
+  assert.equal(w.items[0].supersetGroup, undefined);
+  assert.equal(w.items[1].supersetGroup, undefined);
+});
+
+test('BodyMap: renders Front + Back anatomical SVG in exercise & heatmap modes + 48x48 thumbs', () => {
+  const proSeed = buildFullV2Seed();
+  const exSvg = BodyMap.renderSVG({ exercise: proSeed.exercises[0], mode: 'exercise', lang: 'vi' });
+  assert.ok(exSvg.startsWith('<svg'));
+  assert.match(exSvg, /data-muscle="Ngực"[^>]*data-role="primary"/);
+  assert.match(exSvg, /data-muscle="Tay sau"[^>]*data-role="secondary"/);
+
+  const heatSvg = BodyMap.renderSVG({ mode: 'heatmap', heatVolumes: { 'Ngực': 11, 'Lưng': 3 }, targets: { 'Ngực': 10, 'Lưng': 12 }, lang: 'en' });
+  assert.match(heatSvg, /data-muscle="Ngực"[^>]*data-tier="3"/);
+  assert.match(heatSvg, /data-muscle="Lưng"[^>]*data-tier="1"/);
+
+  const thumb = BodyMap.exerciseThumbSVG(proSeed.exercises.find(e => e.equipment === 'barbell'));
+  assert.match(thumb, /width="48" height="48"/);
+  assert.match(thumb, />BB</);
+});
+
+test('ProgramsPro: 10 universal tracks, 20s recommender, onboarding guard & non-destructive switcher', () => {
+  const proSeed = buildFullV2Seed();
+  assert.equal(ProgramsPro.TRACKS.length, 10);
+
+  const freshDb = L.seedDB(proSeed);
+  assert.equal(ProgramsPro.shouldShowOnboarding(freshDb), true);
+
+  // Existing user with workouts/dumbbells is never prompted for onboarding
+  const existingDb = L.normalizeDB(L.seedDB(proSeed));
+  existingDb.settings.dumbbells = [5, 10, 15, 20];
+  doneWorkout(existingDb, '2026-11-20', 'strength-a-0', [{ kg: 20, reps: 10 }]);
+  assert.equal(ProgramsPro.shouldShowOnboarding(existingDb), false);
+
+  const gluteRec = ProgramsPro.recommend({ sex: 'female', goal: 'glutes', equipment: 'full_gym', daysPerWeek: 4, minutes: 50 }, 'vi');
+  assert.equal(gluteRec[0].id, 'glute-sculpt-4');
+  const officeRec = ProgramsPro.recommend({ goal: 'posture', minutes: 30, daysPerWeek: 3 }, 'en');
+  assert.equal(officeRec[0].id, 'busy-office-30');
+
+  // Switching tracks preserves workouts, body weight & custom templates
+  existingDb.body.push({ date: '2026-11-20', kg: 68 });
+  existingDb.templates.push({ id: 'custom-sunday', name: 'My Custom Arm Day', short: 'C', days: [0], items: [] });
+  const sw = ProgramsPro.applyTrack(existingDb, 'gym-ul-4', { lang: 'vi' });
+  assert.equal(sw.ok, true);
+  assert.equal(existingDb.workouts.length, 1);
+  assert.equal(existingDb.body.length, 1);
+  assert.ok(existingDb.templates.some(t => t.id === 'custom-sunday'));
+  assert.equal(ProgramsPro.detectActiveTrackId(existingDb), 'gym-ul-4');
+  L.mergeSeed(existingDb, proSeed); // must not resurrect removed default seed templates
+  assert.ok(!existingDb.templates.some(t => t.id === 'strength-a'));
+});
+
+test('GymTools: IPF/Spinlock plate calculator, warm-up generator, Strong & Garmin CSV imports', () => {
+  const p100 = GymTools.calcPlates(100, 'olympic');
+  assert.equal(p100.exact, true);
+  assert.deepEqual(p100.platesPerSide, [25, 15]); // IPF heaviest-first (25kg red + 15kg yellow = 40kg/side)
+  assert.ok(p100.svg.includes('<svg'));
+
+  const p100NoRed = GymTools.calcPlates(100, { bar: 'olympic', plates: [20, 15, 10, 5, 2.5, 1.25] });
+  assert.deepEqual(p100NoRed.platesPerSide, [20, 20]);
+
+  const spin = GymTools.calcPlates(22, 'spinlock');
+  assert.equal(spin.actualKg, 22);
+  assert.deepEqual(spin.platesPerSide, [10]);
+
+  const bbWarms = GymTools.generateWarmups(100, 8, { bar: 'olympic', kgStep: 2.5 });
+  assert.deepEqual(bbWarms.map(w => [w.kg, w.reps]), [[40, 8], [60, 5], [80, 2]]);
+
+  const dbWarms = GymTools.generateWarmups(25, 10, { dumbbells: [5, 7.5, 10, 12.5, 15, 20, 25], isDumbbell: true });
+  assert.deepEqual(dbWarms.map(w => w.kg), [10, 15, 20]);
+
+  // Strong CSV import (warmup, lbs -> kg conversion, rest-timer skip, idempotent re-import)
+  const proSeed = buildFullV2Seed();
+  const db = L.normalizeDB(L.seedDB(proSeed));
+  const strongCsv = [
+    'Date,Workout Name,Duration,Exercise Name,Set Order,Weight,Reps,Distance,Seconds,Notes,Workout Notes,RPE',
+    '2026-11-10 18:00:00,Push Day,55m,Incline Bench Press (Dumbbell),W,25,10,0,0,,,',
+    '2026-11-10 18:00:00,Push Day,55m,Incline Bench Press (Dumbbell),1,50,10,0,0,Good depth,Solid session,8',
+    '2026-11-10 18:00:00,Push Day,55m,Incline Bench Press (Dumbbell),Rest Timer,0,0,0,90,,,',
+    '2026-11-10 18:00:00,Push Day,55m,Cable Tricep Pushdown,1,40,12,0,0,,,9',
+  ].join('\n');
+  const imp1 = GymTools.importExternalWorkoutCSV(strongCsv, db, { unit: 'lbs' });
+  assert.equal(imp1.format, 'strong');
+  assert.equal(imp1.addedWorkouts, 1);
+  assert.equal(imp1.workouts[0].items[0].sets[0].warmup, true);
+  assert.equal(imp1.workouts[0].items[0].sets[1].kg, 22.7); // 50 lbs -> 22.7 kg
+  const imp2 = GymTools.importExternalWorkoutCSV(strongCsv, db, { unit: 'lbs' });
+  assert.equal(imp2.addedWorkouts, 0);
+
+  // Garmin Health CSV import (keeps SpO2, ignores Stress)
+  const garminCsv = [
+    'Calendar Date,Weight,Sleep Duration,Sleep Score,Resting Heart Rate,HRV,Pulse Ox,Steps,Stress',
+    '2026-11-24,68.4 kg,7h 30m,86,54 bpm,68 ms,97%,9240,42',
+  ].join('\n');
+  const hImp = GymTools.importExternalHealthCSV(garminCsv, db);
+  assert.equal(hImp.format, 'garmin');
+  assert.equal(hImp.daysUpdated, 1);
+  assert.equal(db.body.find(b => b.date === '2026-11-24').kg, 68.4);
+  assert.equal(db.health.days['2026-11-24'].spo2.avg, 97);
+  assert.equal(db.health.days['2026-11-24'].stress, undefined);
+});
+
+test('GymTools: Readiness v2 (0-100, MAD z-score, no stress), Weekly TDEE Auto-Tune, Muscle Bands & Share Card', () => {
+  const proSeed = buildFullV2Seed();
+  const db = L.normalizeDB(L.seedDB(proSeed));
+  const today = '2026-11-25';
+  for (let i = 1; i <= 20; i++) {
+    const d = L.addDays(today, -i);
+    db.health.days[d] = { sleep: { h: 7.6, score: 85, avgHr: 52 + (i % 2), breath: 14, spo2: 97 }, restHr: 54, spo2: { avg: 97 } };
+  }
+  db.health.days[today] = { sleep: { h: 7.8, score: 88, avgHr: 52, breath: 14, spo2: 97 }, restHr: 53, spo2: { avg: 97 } };
+  const rdGood = GymTools.computeReadinessV2(db, today);
+  assert.equal(rdGood.stressUsed, false);
+  assert.equal(rdGood.level, 'good');
+  assert.ok(rdGood.score >= 85);
+
+  // Night HR spike + respiratory shift triggers early illness warning
+  db.health.days[today] = { sleep: { h: 5.8, score: 58, avgHr: 64, breath: 17.5, spo2: 93 }, restHr: 64, spo2: { avg: 93 } };
+  const rdSick = GymTools.computeReadinessV2(db, today);
+  assert.equal(rdSick.earlyIllnessWarning, true);
+  assert.equal(rdSick.level, 'low');
+
+  // Weekly TDEE Auto-Tune: bulk with flat 68.0 kg weight over 14 days at 2700 kcal/day -> suggests +100 kcal
+  db.nutrition.goal = 'bulk';
+  for (let i = 0; i < 14; i++) {
+    const d = L.addDays(today, -i);
+    db.body.push({ date: d, kg: 68.0 });
+    if (i < 7) db.nutrition.days[d] = { entries: [{ kcal: 2700, p: 140 }] };
+  }
+  const tune = GymTools.computeNutritionAutoTune(db, today);
+  assert.equal(tune.ready, true);
+  assert.equal(tune.estimatedTdee, 2700);
+  assert.equal(tune.suggestedDeltaKcal, 100);
+
+  // Muscle target bands + headless 1080x1350 Share Card
+  const w = doneWorkout(db, today, 'strength-a-0', [{ kg: 25, reps: 10 }, { kg: 25, reps: 10 }, { kg: 25, reps: 10 }]);
+  const mp = GymTools.muscleTargetProgress(db, today);
+  assert.equal(mp.byMuscle['Ngực'].sets, 3);
+  assert.equal(mp.byMuscle['Ngực'].status, 'below');
+  return GymTools.exportShareCardPNG(w, db, 'vi').then(card => {
+    assert.equal(card.ok, true);
+    assert.equal(card.width, 1080);
+    assert.equal(card.height, 1350);
+    assert.ok(card.muscleMapSVG.includes('<svg'));
+  });
+});
+
+test('I18n (VI default + EN switch), InstallGuide UA detection & sw.js v2.0.0 shell verification', () => {
+  assert.equal(I18n.getLang(), 'vi');
+  assert.equal(I18n.t('nav.today'), 'Hôm nay');
+  I18n.setLang('en');
+  assert.equal(I18n.t('nav.today'), 'Today');
+  assert.equal(I18n.muscle('Ngực'), 'Chest');
+  I18n.setLang('vi');
+
+  const iosZalo = InstallGuide.detect('Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Zalo/24.05', { platform: 'iPhone', maxTouchPoints: 5 });
+  assert.equal(iosZalo.isIOS, true);
+  assert.equal(iosZalo.isInAppBrowser, true);
+  assert.equal(iosZalo.inAppName, 'Zalo');
+
+  const swSrc = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
+  assert.match(swSrc, /VERSION\s*=\s*'gymlog-v2\.0\.0'/);
+  assert.match(swSrc, /cache:\s*'reload'/);
+  const shellMatch = swSrc.match(/const SHELL = \[([\s\S]*?)\];/);
+  assert.ok(shellMatch);
+  const shellFiles = [...shellMatch[1].matchAll(/'([^']+)'/g)].map(m => m[1]).filter(u => u !== './');
+  for (const rel of shellFiles) {
+    assert.ok(fs.existsSync(path.join(__dirname, '..', rel)), `SHELL file missing on disk: ${rel}`);
+  }
+});
+
+test('Supersets + Warm-up sets: completed warm-ups on A1 do not skip A1 working sets in nextActiveSet', () => {
+  const w = {
+    id: 'w-ss-warm',
+    status: 'active',
+    items: [
+      {
+        id: 'it-a1',
+        exerciseId: 'strength-b-1',
+        name: 'Incline DB Press',
+        type: 'weight',
+        supersetGroup: 'A',
+        sets: [
+          { kg: '12.5', reps: '8', warmup: true, done: true },
+          { kg: '20', reps: '5', warmup: true, done: true },
+          { kg: '25', reps: '2', warmup: true, done: true },
+          { kg: '30', reps: '8', done: false },
+          { kg: '30', reps: '8', done: false },
+        ],
+      },
+      {
+        id: 'it-a2',
+        exerciseId: 'x-csrow',
+        name: 'Chest-supported DB Row',
+        type: 'weight',
+        supersetGroup: 'A',
+        sets: [
+          { kg: '24', reps: '10', done: false },
+          { kg: '24', reps: '10', done: false },
+        ],
+      },
+    ],
+  };
+
+  // A1 has 3 done warm-ups + 0 done working sets; A2 has 0 done working sets -> A1 working Set 1 MUST come first!
+  const first = L.nextActiveSet(w);
+  assert.equal(first.it.id, 'it-a1');
+  assert.equal(first.i, 3);
+
+  // Completing A1 working Set 1 jumps to A2 working Set 1 without full rest
+  w.items[0].sets[3].done = true;
+  const rest1 = L.shouldStartFullRest(w, w.items[0]);
+  assert.equal(rest1.fullRest, false);
+  assert.equal(rest1.next.it.id, 'it-a2');
+  assert.equal(rest1.next.i, 0);
+
+  // Completing A2 working Set 1 triggers full rest and returns to A1 working Set 2
+  w.items[1].sets[0].done = true;
+  const rest2 = L.shouldStartFullRest(w, w.items[1]);
+  assert.equal(rest2.fullRest, true);
+  assert.equal(rest2.next.it.id, 'it-a1');
+  assert.equal(rest2.next.i, 4);
+});
+
+test('Security & CI hardening: backup ID/date sanitization, shortSet/attribute XSS escaping & workflow manifest guard', () => {
+  // 1. parseBackup (GymLogBackup) strips HTML/quote injection from entity IDs and normalizes malformed dates
+  const base = L.seedDB(SEED);
+  base.exercises.push({ id: 'ex"><img src=x onerror=alert(1)>', name: 'Fuzz Lift', type: 'band', muscles: ['Lưng'], custom: true });
+  base.templates.push({ id: 'tpl"><svg onload=1>', name: 'Fuzz Tpl', items: [{ exerciseId: 'ex"><img src=x onerror=alert(1)>', sets: 2 }] });
+  base.workouts.push({
+    id: 'w"><img src=x onerror=alert(1)>',
+    status: 'done',
+    templateId: 'tpl"><svg onload=1>',
+    name: 'Fuzz Session',
+    date: '2026-11-20"><img src=x onerror=alert(1)>',
+    items: [{
+      id: 'it"><script>alert(1)</script>',
+      exerciseId: 'ex"><img src=x onerror=alert(1)>',
+      name: 'Fuzz Lift',
+      type: 'band',
+      sets: [{ done: true, band: '<img src=x onerror=alert(1)>', reps: 12 }],
+    }],
+  });
+  base.body.push({ date: 'bad-date"><img src=x>', kg: 68.5 });
+
+  const parsed = L.parseBackup({ type: 'GymLogBackup', schema: 1, data: base }, SEED);
+  const fw = parsed.db.workouts[0];
+  assert.ok(!/[<>"'`&\\]/.test(fw.id), `workout id still contains unsafe chars: ${fw.id}`);
+  assert.ok(!/[<>"'`&\\]/.test(fw.templateId), `templateId still contains unsafe chars: ${fw.templateId}`);
+  assert.ok(!/[<>"'`&\\]/.test(fw.items[0].id), `item id still contains unsafe chars: ${fw.items[0].id}`);
+  assert.ok(!/[<>"'`&\\]/.test(fw.items[0].exerciseId), `exerciseId still contains unsafe chars: ${fw.items[0].exerciseId}`);
+  assert.equal(fw.date, '2026-11-20');
+  assert.match(parsed.db.body[0].date, /^\d{4}-\d{2}-\d{2}$/);
+  for (const e of parsed.db.exercises) assert.ok(!/[<>"'`&\\]/.test(e.id));
+  for (const t of parsed.db.templates) assert.ok(!/[<>"'`&\\]/.test(t.id));
+
+  // 2. parseBackup (FitnessCoachBackup v4) sanitizes rec.id and rec.date while preserving valid ids
+  const v4 = L.parseBackup({
+    type: 'FitnessCoachBackup',
+    version: 4,
+    data: {
+      history: [{ id: 'bad"><img src=x>', date: '2026-10-05"><svg>', session: 'strength-a', sets: { 0: [{ kg: '20', reps: '10', rir: '2' }] } }],
+    },
+  }, SEED);
+  assert.ok(!/[<>"'`&\\]/.test(v4.workouts[0].id));
+  assert.equal(v4.workouts[0].date, '2026-10-05');
+
+  // 3. Static audit of js/app.js: shortSet() HTML interpolations are wrapped in esc(), band dock input has maxlength, and data-id/data-item/data-tpl attributes are escaped
+  const appSrc = fs.readFileSync(path.join(__dirname, '..', 'js', 'app.js'), 'utf8');
+  assert.ok(!appSrc.includes('<span class="small muted num">${it.sets.map'), 'collapsed itemCard shortSet summary must be wrapped in esc()');
+  assert.ok(!appSrc.includes('<div class="small muted num">${item.sets.filter'), 'PAGES.exercise shortSet summary must be wrapped in esc()');
+  assert.match(appSrc, /data-dock="band"\s+maxlength="12"/);
+  const rawIdAttrs = appSrc.match(/data-(?:id|item|tpl|ex|inote)="\$\{(?!esc\()[^}]+\}"/g) || [];
+  assert.deepEqual(rawIdAttrs, [], `found unescaped entity ID attributes in js/app.js: ${rawIdAttrs.join(', ')}`);
+
+  // 4. CI workflow checks non-empty merged manifests before ! grep -q
+  const wfSrc = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'android.yml'), 'utf8');
+  assert.ok(wfSrc.includes('[ -s "$SIDELOAD_MF" ] && [ -s "$PLAY_MF" ]'), 'android.yml must verify non-empty manifest paths before ! grep -q');
+});
+
+
+

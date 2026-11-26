@@ -1,0 +1,23 @@
+Gym Log is a fast, offline-first workout tracker built for lifters training at the gym or at home. Open the app and log your sets right away. There are no accounts, no cloud servers, no ads, and no analytics trackers. Every workout stays on your device.
+
+ONE-TAP SET LOGGING & REST TIMER
+• One-tap logging dock: adjust weight, reps, and RIR, then complete your set with one thumb.
+• Supports barbells and dumbbells, unilateral (left/right) lifts, weighted bodyweight, resistance bands, timed holds, and cardio.
+• Shows your previous session numbers inline with automatic double-progression suggestions matched to your available dumbbell increments.
+• Automatic rest timer with screen wake lock, audio cues, and haptic alerts between sets.
+• Instant personal record (PR) detection for estimated 1RM (Epley), heaviest load, and rep PRs.
+
+PROGRESS, VOLUME & NUTRITION
+• Track weekly hard sets per muscle group, 16-week consistency heatmaps, and per-exercise e1RM trend charts.
+• Quick daily calorie and protein logging with one-tap favorite meals.
+• Dynamic calorie and macro targets for lean bulk, maintenance, or cut based on BMR/TDEE and 21-day body-weight trends.
+
+READINESS & HEALTH CONNECT (READ-ONLY)
+• Optional Android Health Connect integration reads sleep duration and sleep stages (deep, light, REM), heart rate, resting heart rate, HRV, daily steps, calories burned, body weight, and smartwatch workouts.
+• Calculates daily training readiness and offers a one-tap deloaded session option on low-recovery days.
+• Strictly read-only: Health Connect data never leaves your device and is never written back or sold.
+
+YOUR DATA, ZERO LOCK-IN
+• Works 100% offline across Android phones, tablets, Windows, and mobile web (PWA).
+• Export clean per-set CSVs and daily health/nutrition CSVs for Excel, Google Sheets, or Python/pandas, plus full JSON backups and daily local snapshots.
+• Optional bring-your-own-key (BYOK) AI Coach reviews your last 6 weeks of training only when you explicitly tap to send a summary.

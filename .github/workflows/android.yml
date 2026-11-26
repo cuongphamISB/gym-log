@@ -1,4 +1,4 @@
-name: Android APK
+name: Android APK & Play AAB
 
 on:
   workflow_dispatch:
@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - 'index.html'
+      - 'manifest.webmanifest'
       - 'privacypolicy.html'
       - 'css/**'
       - 'js/**'
@@ -52,7 +53,7 @@ jobs:
           node scripts/build-www.js
           npx cap sync android
 
-      - name: Build signed release APK
+      - name: Build signed sideload APK and Play AAB
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -64,25 +65,37 @@ jobs:
           echo "VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
           cd android
           chmod +x gradlew
-          ./gradlew --no-daemon assembleRelease
-          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/GymLog.apk"
+          ./gradlew --no-daemon assembleSideloadRelease bundlePlayRelease
+          cp app/build/outputs/apk/sideload/release/app-sideload-release.apk "$GITHUB_WORKSPACE/GymLog.apk"
+          cp app/build/outputs/bundle/playRelease/app-play-release.aab "$GITHUB_WORKSPACE/GymLog-play.aab"
           rm -f "$RUNNER_TEMP/release.p12"
 
-      - name: Verify signature
+      - name: Verify signatures and flavor manifests
         run: |
           APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
           "$APKSIGNER" verify --print-certs GymLog.apk | head -5
+          jarsigner -verify GymLog-play.aab | tail -3
+          SIDELOAD_MF=$(find android/app/build/intermediates/merged_manifest/sideloadRelease -name AndroidManifest.xml | head -1)
+          PLAY_MF=$(find android/app/build/intermediates/merged_manifest/playRelease -name AndroidManifest.xml | head -1)
+          [ -s "$SIDELOAD_MF" ] && [ -s "$PLAY_MF" ]
+          grep -q "android.permission.USE_EXACT_ALARM" "$SIDELOAD_MF"
+          grep -q "com.xiaomi.wearable" "$SIDELOAD_MF"
+          ! grep -q "android.permission.USE_EXACT_ALARM" "$PLAY_MF"
+          ! grep -q "android.permission.SCHEDULE_EXACT_ALARM" "$PLAY_MF"
+          ! grep -q "android.permission.health.READ_BLOOD_GLUCOSE" "$PLAY_MF"
 
       - uses: actions/upload-artifact@v4
         with:
           name: GymLog-${{ env.VERSION_NAME }}
-          path: GymLog.apk
+          path: |
+            GymLog.apk
+            GymLog-play.aab
 
       - name: Publish release
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v${VERSION_NAME}" GymLog.apk --latest \
+          gh release create "v${VERSION_NAME}" GymLog.apk GymLog-play.aab --latest \
             --title "Gym Log ${VERSION_NAME}" \
-            --notes "Android build ${VERSION_NAME} from ${GITHUB_SHA::7}. Install: download GymLog.apk on the phone and open it."
+            --notes "Android build ${VERSION_NAME} from ${GITHUB_SHA::7}. Direct phone install (Xiaomi / Galaxy Store / sideload): GymLog.apk. Google Play Console bundle: GymLog-play.aab."

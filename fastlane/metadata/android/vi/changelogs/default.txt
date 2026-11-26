@@ -1,0 +1,5 @@
+v1.9.1
+• Thanh ghi hiệp 1 chạm (1-tap dock): chỉnh nhanh kg, reps, RIR và lưu hiệp bằng một tay.
+• Đồng bộ Health Connect (chỉ đọc): xem giai đoạn giấc ngủ, nhịp tim nghỉ, HRV, bước chân và ghép nhịp tim đồng hồ vào buổi tập.
+• Hỗ trợ tính tạ theo từng quả tạ đơn, gợi ý tăng tạ theo bộ tạ sẵn có.
+• Xuất CSV từng hiệp, CSV theo ngày và sao lưu JSON toàn bộ dữ liệu offline.

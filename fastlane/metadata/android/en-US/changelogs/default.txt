@@ -1,0 +1,5 @@
+v1.9.1
+• One-tap logging dock for single-thumb weight, rep, and RIR entry during workouts.
+• Optional read-only Health Connect sync for sleep stages, resting HR, HRV, steps, calories, weight, and watch workout HR matching.
+• Per-dumbbell plate progression suggestions and customizable workout templates.
+• Per-set CSV export, daily health/nutrition CSV export, and full offline JSON backup.

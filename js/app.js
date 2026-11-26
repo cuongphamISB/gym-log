@@ -1,18 +1,37 @@
 (function () {
   'use strict';
   const L = self.L, Store = self.Store, Coach = self.Coach, SEED = self.SEED;
-  const VERSION = '1.9.1';
+  const CatalogPro = self.CatalogPro, BodyMap = self.BodyMap, ProgramsPro = self.ProgramsPro;
+  const GymTools = self.GymTools, I18n = self.I18n, InstallGuide = self.InstallGuide;
+  const VERSION = '2.0.0';
 
   // ---------- helpers ----------
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const DOW = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
-  const DOW_LONG = ['Chủ nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
-  const fmtDate = d => { const x = L.parseDate(d); return `${DOW[x.getDay()]}, ${String(x.getDate()).padStart(2, '0')}/${String(x.getMonth() + 1).padStart(2, '0')}`; };
-  const fmtLong = d => { const x = L.parseDate(d); return `${DOW_LONG[x.getDay()]}, ${x.toLocaleDateString('vi-VN')}`; };
+  const DOW_VI = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+  const DOW_LONG_VI = ['Chủ nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
+  const curLang = () => (db && db.settings && db.settings.lang) || (I18n && I18n.getLang()) || 'vi';
+  const isEn = () => curLang() === 'en';
+  const loc = () => isEn() ? 'en-US' : 'vi-VN';
+  const tr = (k, vars) => (I18n ? I18n.t(k, vars) : k);
+  const dowS = d => I18n ? I18n.dow(d) : DOW_VI[d];
+  const dowL = d => I18n ? I18n.dowLong(d) : DOW_LONG_VI[d];
+  const mName = m => (isEn() && I18n) ? I18n.muscle(m) : m;
+  const exTitle = x => {
+    if (!x) return '?';
+    if (!isEn()) return x.name || '?';
+    if (x.custom) return x.name || '?';
+    if (x.nameEn) return x.nameEn;
+    const full = db && exMap()[x.exerciseId || x.id];
+    if (full && full.nameEn && !full.custom) return full.nameEn;
+    return I18n ? I18n.exName(x) : (x.name || '?');
+  };
+  const fmtDate = d => { const x = L.parseDate(d); return `${dowS(x.getDay())}, ${String(x.getDate()).padStart(2, '0')}/${String(x.getMonth() + 1).padStart(2, '0')}`; };
+  const fmtLong = d => { const x = L.parseDate(d); return `${dowL(x.getDay())}, ${x.toLocaleDateString(loc())}`; };
   const mmss = s => { const a = Math.abs(Math.round(s)); return `${s < 0 ? '+' : ''}${Math.floor(a / 60)}:${String(a % 60).padStart(2, '0')}`; };
   const daysSince = iso => iso ? (Date.now() - new Date(iso).getTime()) / 864e5 : Infinity;
-  const fmtKg = n => n >= 1000 ? (n / 1000).toFixed(1).replace('.', ',') + ' t' : Math.round(n) + ' kg';
+  const fmtKg = n => n >= 1000 ? (n / 1000).toFixed(1).replace('.', isEn() ? '.' : ',') + ' t' : Math.round(n) + ' kg';
+
   const I = {
     back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>',
     gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
@@ -23,6 +42,10 @@
     x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
     sync: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.3-4.9L4 8"/><path d="M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.3 4.9L20 16"/><path d="M20 20v-4h-4"/></svg>',
     spark: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 16l.7 2.3L22 19l-2.3.7L19 22l-.7-2.3L16 19l2.3-.7z"/></svg>',
+    swap: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3l4 4-4 4"/><path d="M3 7h18"/><path d="M7 21l-4-4 4-4"/><path d="M21 17H3"/></svg>',
+    link: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>',
+    disc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg>',
+    share: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><path d="M16 6l-4-4-4 4"/><path d="M12 2v13"/></svg>',
   };
   const COLS = {
     weight: [['kg', 'kg', 'decimal'], ['reps', 'Reps', 'numeric'], ['rir', 'RIR', 'numeric']],
@@ -42,33 +65,78 @@
   // ---------- state ----------
   let db = null, aiKey = '', persisted = null, installEvt = null, miSession = null;
   const miOn = () => !!(miSession && window.MiSync && MiSync.capacitorHttp());
-  const ui = { dock: null, lastRir: {}, openItems: {}, scrollMem: {}, tabScroll: {}, tab: 'today', stack: [], sleep: null, libSeg: 'ex', libQ: '', pickQ: '', progEx: null, coachBusy: false, coachResult: null };
+  const ui = {
+    dock: null, lastRir: {}, openItems: {}, scrollMem: {}, tabScroll: {}, tab: 'today', stack: [],
+    sleep: null, libSeg: 'ex', libQ: '', libEq: 'all', pickQ: '', pickEq: 'all', progEx: null, progCat: 'all',
+    coachBusy: false, coachResult: null, hudMode: false, sideOpen: false,
+    plate: { kg: 60, bar: 'olympic', itemId: null, workoutId: null },
+    swapEq: 'all', onbState: null, csvPreview: null, csvUnit: 'auto',
+  };
   let rest = null; // {endAt,total,label,alerted}
   let wakeLock = null, audioCtx = null;
-  const save = () => Store.saveSoon(db);
-  const exMap = () => L.byId(db.exercises);
+  const save = () => { if (db) L.bumpRev(db); Store.saveSoon(db); };
+  let _exMapCache = null, _exMapLen = -1;
+  const exMap = () => {
+    if (!db) return {};
+    if (!_exMapCache || _exMapLen !== db.exercises.length) {
+      _exMapCache = L.byId(db.exercises);
+      _exMapLen = db.exercises.length;
+    }
+    return _exMapCache;
+  };
+  const invalidateExMap = () => { _exMapCache = null; _exMapLen = -1; };
   const top = () => ui.stack[ui.stack.length - 1] || null;
   const wById = id => db.workouts.find(w => w.id === id);
   const activeWorkout = () => db.workouts.find(w => w.status === 'active');
 
+  // ---------- theme & language ----------
+  function applyTheme(theme) {
+    const t = ['dark', 'oled', 'light'].includes(theme) ? theme : 'dark';
+    document.documentElement.dataset.theme = t;
+    const tc = document.querySelector('meta[name="theme-color"]');
+    if (tc) tc.setAttribute('content', t === 'oled' ? '#000000' : t === 'light' ? '#f4f6f8' : '#0a0c0f');
+    const cs = document.querySelector('meta[name="color-scheme"]');
+    if (cs) cs.setAttribute('content', t === 'light' ? 'light' : 'dark');
+  }
+  function applyLang(lang) {
+    const clean = lang === 'en' ? 'en' : 'vi';
+    if (db && db.settings) db.settings.lang = clean;
+    if (I18n) I18n.setLang(clean);
+  }
+
   // ---------- navigation (Android back button closes pages) ----------
   function open(o) { ui.stack.push(o); history.pushState({ depth: ui.stack.length }, ''); render(); }
   function back() { if (ui.stack.length) history.back(); }
-  function closeAllPages() { ui.stack.length = 0; history.replaceState({ depth: 0 }, ''); }
+  function closeAllPages() { ui.stack.length = 0; ui.hudMode = false; document.body.classList.remove('hud-mode'); history.replaceState({ depth: 0 }, ''); }
   function replaceTop(o) { ui.stack[ui.stack.length - 1] = o; render(); }
   window.addEventListener('popstate', e => {
     const d = (e.state && e.state.depth) || 0;
     while (ui.stack.length > d) ui.stack.pop();
+    if (!top() || top().type !== 'workout') { ui.hudMode = false; document.body.classList.remove('hud-mode'); }
     render();
   });
 
   // ---------- render ----------
+  let _rendering = false, _renderQueued = false;
   function render() {
-    $('#app').innerHTML = ({ today: vToday, health: vHealth, history: vHistory, progress: vProgress, library: vLibrary })[ui.tab]();
-    document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === ui.tab));
-    renderPage();
-    renderRest();
-    syncWakeLock();
+    if (!db) return;
+    if (_rendering) { _renderQueued = true; return; }
+    _rendering = true;
+    try {
+      if (!top() || top().type !== 'workout') { ui.hudMode = false; document.body.classList.remove('hud-mode'); }
+      else document.body.classList.toggle('hud-mode', !!ui.hudMode);
+      if (I18n) I18n.syncDomLang();
+      $('#app').innerHTML = ({ today: vToday, health: vHealth, history: vHistory, progress: vProgress, library: vLibrary })[ui.tab]();
+      document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === ui.tab));
+      renderPage();
+      renderSidePanel();
+      renderRest();
+      syncWakeLock();
+      if (InstallGuide && InstallGuide.enhanceInstallNotice) InstallGuide.enhanceInstallNotice();
+    } finally {
+      _rendering = false;
+      if (_renderQueued) { _renderQueued = false; render(); }
+    }
   }
   function renderPage() {
     const root = $('#page-root');
@@ -86,12 +154,84 @@
       root.innerHTML = `<div class="page" data-key="${esc(key)}">${html}</div>`;
       const st = ui.scrollMem[key]; if (st) root.firstElementChild.scrollTop = st;
     }
+    if (t.type === 'shareCard') renderSharePreviewCanvas(t.id);
   }
   function head(title, sub, right = '') {
-    return `<div class="page-head"><button class="iconbtn" data-act="back" aria-label="Quay lại">${I.back}</button><div class="t"><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</div>${right}</div>`;
+    return `<div class="page-head"><button class="iconbtn" data-act="back" aria-label="${esc(tr('common.back'))}">${I.back}</button><div class="t"><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</div>${right}</div>`;
   }
   function thumb(ex, cls = '') {
-    return ex && ex.image ? `<img src="${esc(ex.image)}" alt="" loading="lazy" class="${cls}">` : `<div class="ph ${cls}">${esc(((ex && ex.name) || '?').slice(0, 1))}</div>`;
+    if (ex && ex.image) return `<img src="${esc(ex.image)}" alt="" loading="lazy" class="${cls}">`;
+    if (BodyMap && ex) return `<div class="ph ${cls}" style="overflow:hidden;padding:0;border:0">${BodyMap.exerciseThumbSVG(ex)}</div>`;
+    return `<div class="ph ${cls}">${esc(((ex && ex.name) || '?').slice(0, 1))}</div>`;
+  }
+
+  // ---------- Desktop / Wide Tablet #side-panel Multi-Pane Inspector ----------
+  function renderSidePanel() {
+    const sp = $('#side-panel');
+    if (!sp) return;
+    const wide = typeof window !== 'undefined' && window.innerWidth >= 1180;
+    if (!wide && !ui.sideOpen) {
+      if (sp.innerHTML) sp.innerHTML = '';
+      sp.classList.remove('open');
+      document.body.classList.remove('has-side-panel');
+      return;
+    }
+    sp.classList.toggle('open', !wide && !!ui.sideOpen);
+    document.body.classList.toggle('has-side-panel', wide);
+
+    const t = top();
+    const today = L.localDate();
+    const actW = (t && t.type === 'workout' && wById(t.id)) || activeWorkout();
+    let h = !wide ? `<div class="between"><b>${esc(tr('nav.inspector'))}</b><button class="iconbtn" data-act="closeSide" aria-label="${esc(tr('common.close'))}">${I.x}</button></div>` : '';
+
+    // 1. Live Rest Timer / Quick Starter
+    h += `<div class="card"><div class="between" style="margin-bottom:8px"><b>${esc(tr('side.restTimer'))}</b>${rest ? `<button class="tiny" style="color:var(--acc);font-weight:700" data-act="restStop">${esc(tr('dock.skip'))}</button>` : ''}</div>`;
+    if (rest) {
+      h += `<div class="between" style="align-items:baseline"><b class="num" id="sideRestClock" style="font-size:32px;color:var(--acc)">0:00</b><span class="small muted ellipsis">${esc(rest.label || '')}</span></div>
+        <div class="mbar" style="display:block;margin:8px 0"><div class="track"><div class="fill" id="sideRestBar" style="width:100%"></div></div></div>
+        <div class="grid2"><button class="btn sm" data-act="restAdj" data-v="-15">−15s</button><button class="btn sm" data-act="restAdj" data-v="15">+15s</button></div>`;
+    } else {
+      h += `<p class="tiny muted" style="margin:0 0 8px">${esc(tr('side.restIdle'))}</p>
+        <div class="chips">${[45, 60, 90, 120, 180].map(sec => `<button class="chip" data-act="quickRest" data-sec="${sec}">${sec}s</button>`).join('')}</div>`;
+    }
+    h += `</div>`;
+
+    // 2. Context-aware Anatomy + Plate Calculator OR Weekly Muscle Heatmap + Readiness/TDEE
+    if (actW && actW.status === 'active') {
+      const cur = currentSet(actW);
+      const focusEx = cur ? exMap()[cur.it.exerciseId] : (actW.items[0] && exMap()[actW.items[0].exerciseId]);
+      if (focusEx && BodyMap) {
+        h += `<div class="card"><div class="between" style="margin-bottom:8px"><b class="ellipsis">${esc(exTitle(focusEx))}</b><span class="tiny muted">${esc((focusEx.muscles || []).map(mName).join(' · '))}</span></div>${BodyMap.renderSVG({ exercise: focusEx, mode: 'exercise', lang: curLang() })}</div>`;
+      }
+      if (GymTools) {
+        const dKg = (ui.dock && L.num(ui.dock.kg)) || ui.plate.kg || 20;
+        const bar = (cur && isDbItem(cur.it)) ? 'spinlock' : ui.plate.bar;
+        const pRes = GymTools.calcPlates(dKg, { bar, db, lang: curLang() });
+        h += `<div class="card"><div class="between" style="margin-bottom:8px"><b>${esc(tr('side.plateCalc'))}</b><button class="tiny" style="color:var(--acc);font-weight:700" data-act="plates" ${cur ? `data-item="${esc(cur.it.id)}"` : ''}>${esc(tr('common.edit'))} ›</button></div>${pRes.svg}</div>`;
+      }
+    } else if (t && t.type === 'exercise' && exMap()[t.id] && BodyMap) {
+      const ex = exMap()[t.id];
+      h += `<div class="card"><b style="display:block;margin-bottom:8px">${esc(exTitle(ex))}</b>${BodyMap.renderSVG({ exercise: ex, mode: 'exercise', lang: curLang() })}</div>`;
+    } else {
+      if (BodyMap && GymTools) {
+        const mp = GymTools.muscleTargetProgress(db, today);
+        const hv = {}, tg = {};
+        for (const m of mp.muscles) { hv[m.muscle] = m.sets; tg[m.muscle] = m.min; }
+        h += `<div class="card"><div class="between" style="margin-bottom:8px"><b>${esc(tr('side.muscleMap'))}</b><span class="tiny muted num">${mp.totalHardSets} ${esc(tr('history.sets'))}</span></div>${BodyMap.renderSVG({ mode: 'heatmap', heatVolumes: hv, targets: tg, lang: curLang() })}</div>`;
+      }
+      if (GymTools) {
+        const rd2 = GymTools.computeReadinessV2(db, today);
+        const at = GymTools.computeNutritionAutoTune(db, today);
+        h += `<div class="card small"><b style="display:block;margin-bottom:6px">${esc(tr('side.readinessTdee'))}</b>
+          <div class="between"><span>${esc(tr('today.recovery'))}</span><b class="num" style="color:${rd2 ? (rd2.level === 'good' ? 'var(--ok)' : rd2.level === 'mid' ? 'var(--pr)' : 'var(--bad)') : 'var(--mut)'}">${rd2 ? rd2.score + '/100' : '—'}</b></div>
+          <div class="between" style="margin-top:6px"><span>TDEE (EMA)</span><b class="num">${at && at.estimatedTdee ? at.estimatedTdee + ' kcal' : (L.tdee(db, today) ? L.tdee(db, today).value + ' kcal' : '—')}</b></div></div>`;
+      }
+    }
+    sp.innerHTML = h;
+  }
+  if (typeof window !== 'undefined' && window.matchMedia) {
+    const mq = window.matchMedia('(min-width: 1180px)');
+    if (mq.addEventListener) mq.addEventListener('change', () => { if (db) renderSidePanel(); });
   }
 
   // ---------- TODAY ----------
@@ -100,85 +240,155 @@
     const active = activeWorkout();
     const nt = L.nextTemplate(db, today);
     let rec = nt.scheduled;
-    const recIsCardio = rec && rec.items.every(i => ((L.byId(db.exercises)[i.exerciseId]) || {}).type === 'cardio');
+    const recIsCardio = rec && rec.items.every(i => ((exMap()[i.exerciseId]) || {}).type === 'cardio');
     if ((!rec || recIsCardio) && nt.due && (!rec || nt.lastOf(nt.due.id) < L.addDays(today, -3))) rec = Object.assign({}, nt.due, { _due: !rec });
     const E = exMap();
-    let h = `<div class="topbar"><div><div class="eyebrow">${DOW_LONG[dow]} · ${new Date().toLocaleDateString('vi-VN')}</div><h1>Hôm nay</h1></div><button class="iconbtn" data-act="open" data-page="settings" aria-label="Cài đặt">${I.gear}</button></div>`;
-    if (!window.matchMedia('(display-mode: standalone)').matches && !(window.HealthSync && HealthSync.isNative())) {
-      h += `<div class="notice info"><b>Cài app ra màn hình chính</b> để mở như app thật, chạy offline và Chrome không tự xoá dữ liệu.${installEvt ? ` <button class="btn sm pri" style="margin-top:8px" data-act="install">Cài đặt</button>` : ' Chrome ⋮ → <b>Thêm vào màn hình chính</b> → Cài đặt.'}</div>`;
+    let h = `<div class="topbar"><div><div class="eyebrow">${dowL(dow)} · ${new Date().toLocaleDateString(loc())}</div><h1>${esc(tr('today.title'))}</h1></div><button class="iconbtn" data-act="open" data-page="settings" aria-label="${esc(tr('nav.settings'))}">${I.gear}</button></div>`;
+
+    if (InstallGuide && InstallGuide.bannerHTML) {
+      h += InstallGuide.bannerHTML({ db });
+    } else if (!window.matchMedia('(display-mode: standalone)').matches && !(window.HealthSync && HealthSync.isNative())) {
+      h += `<div class="notice info"><b>${esc(tr('today.installTitle'))}</b> ${esc(tr('today.installBody'))}${installEvt ? ` <button class="btn sm pri" style="margin-top:8px" data-act="install">${esc(tr('today.installBtn'))}</button>` : ' ' + esc(tr('today.installHint'))}</div>`;
     }
-    if (miSession && db.health && db.health.miDead) h += `<div class="notice">Phiên Xiaomi đã hết hạn — dữ liệu đồng hồ đang không cập nhật. <button class="btn sm pri" style="margin-top:8px" data-act="miLogin">Đăng nhập lại</button></div>`;
+    if (miSession && db.health && db.health.miDead) h += `<div class="notice">${esc(tr('today.miExpired'))} <button class="btn sm pri" style="margin-top:8px" data-act="miLogin">${esc(tr('today.relogin'))}</button></div>`;
     const nDone = L.finished(db).length;
     if (nDone && daysSince(db.settings.lastBackupAt) > 7) {
-      h += `<div class="notice">Đã ${db.settings.lastBackupAt ? Math.floor(daysSince(db.settings.lastBackupAt)) + ' ngày' : 'lâu'} chưa sao lưu. <button class="btn sm" style="margin-top:8px" data-act="backup">Sao lưu ngay</button></div>`;
+      const when = db.settings.lastBackupAt ? tr('date.daysAgo', { n: Math.floor(daysSince(db.settings.lastBackupAt)) }) : tr('date.longAgo');
+      h += `<div class="notice">${esc(tr('today.backupRemind', { when }))} <button class="btn sm" style="margin-top:8px" data-act="backup">${esc(tr('today.backupNow'))}</button></div>`;
     }
     if (active) {
       const st = L.workoutStats(active);
-      h += `<button class="active-banner" data-act="open" data-page="workout" data-id="${active.id}"><span class="pulse"></span><span class="grow">Đang tập: ${esc(active.name)}<br><small style="font-weight:600;opacity:.75">${st.sets} hiệp xong · bắt đầu ${new Date(active.startedAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}</small></span><span>Tiếp tục ›</span></button>`;
+      const tStr = new Date(active.startedAt).toLocaleTimeString(loc(), { hour: '2-digit', minute: '2-digit' });
+      h += `<button class="active-banner" data-act="open" data-page="workout" data-id="${esc(active.id)}"><span class="pulse"></span><span class="grow">${esc(tr('today.activePrefix', { name: active.name }))}<br><small style="font-weight:600;opacity:.75">${esc(tr('today.activeSub', { sets: st.sets, time: tStr }))}</small></span><span>${esc(tr('today.continue'))}</span></button>`;
     }
-    // week strip
+
+    let leftCol = '';
+    // Week strip
     const ws = L.weekStart(today);
     const doneDates = new Set(L.finished(db).map(w => w.date));
-    h += `<div class="card" style="padding:12px 14px"><div class="between"><span class="small muted" style="font-weight:600">Tuần này</span><span class="small"><b>${[...Array(7)].filter((_, i) => doneDates.has(L.addDays(ws, i))).length}</b> buổi · chuỗi <b>${L.streakWeeks(db)}</b> tuần</span></div><div class="row" style="justify-content:space-between;margin-top:10px">`;
+    const sessThisWk = [...Array(7)].filter((_, i) => doneDates.has(L.addDays(ws, i))).length;
+    leftCol += `<div class="card" style="padding:12px 14px"><div class="between"><span class="small muted" style="font-weight:600">${esc(tr('today.thisWeek'))}</span><span class="small">${isEn() ? `<b>${sessThisWk}</b> workouts · <b>${L.streakWeeks(db)}</b>-wk streak` : `<b>${sessThisWk}</b> buổi · chuỗi <b>${L.streakWeeks(db)}</b> tuần`}</span></div><div class="row" style="justify-content:space-between;margin-top:10px">`;
     for (let i = 0; i < 7; i++) {
       const d = L.addDays(ws, i), on = doneDates.has(d), isT = d === today;
       const planned = db.templates.some(t => (t.days || []).includes(L.parseDate(d).getDay()));
-      h += `<div style="text-align:center;flex:1"><div class="tiny ${isT ? '' : 'dim'}" style="font-weight:700">${DOW[L.parseDate(d).getDay()]}</div><div style="margin:4px auto 0;width:30px;height:30px;border-radius:10px;display:grid;place-items:center;font-weight:800;font-size:13px;${on ? 'background:var(--acc);color:var(--acc-ink)' : isT ? 'border:1.5px solid var(--tx)' : planned ? 'border:1px dashed var(--dim);color:var(--dim)' : 'background:var(--s2);color:var(--dim)'}">${on ? '✓' : L.parseDate(d).getDate()}</div></div>`;
+      leftCol += `<div style="text-align:center;flex:1"><div class="tiny ${isT ? '' : 'dim'}" style="font-weight:700">${dowS(L.parseDate(d).getDay())}</div><div style="margin:4px auto 0;width:30px;height:30px;border-radius:10px;display:grid;place-items:center;font-weight:800;font-size:13px;${on ? 'background:var(--acc);color:var(--acc-ink)' : isT ? 'border:1.5px solid var(--tx)' : planned ? 'border:1px dashed var(--dim);color:var(--dim)' : 'background:var(--s2);color:var(--dim)'}">${on ? '✓' : L.parseDate(d).getDate()}</div></div>`;
     }
-    h += `</div></div>`;
-    // readiness: from the watch when synced, otherwise a manual pick
+    leftCol += `</div></div>`;
+
+    // Readiness v2 (0-100 score, 3d sleep debt, 28d MAD z-score, SpO2/breathing; NO stress)
+    const rd2 = GymTools ? GymTools.computeReadinessV2(db, today) : null;
     const rd = L.readiness(db, today);
-    if (rd) {
-      ui.sleep = rd.level;
-      const col = rd.level === 'good' ? 'var(--ok)' : rd.level === 'mid' ? 'var(--pr)' : 'var(--bad)';
-      h += `<div class="section-t"><h2>Hồi phục</h2><button data-act="open" data-page="health" data-id="sleep" data-range="day">Chi tiết ›</button></div><div class="card"><div class="between"><b style="color:${col};font-size:18px">${{ good: 'Tốt', mid: 'Trung bình', low: 'Thấp' }[rd.level]}</b><span class="small muted">${esc(rd.why.join(' · '))}</span></div>
-        <div class="grid3" style="margin-top:10px">${[['Ngủ', rd.sleepH !== null ? rd.sleepH + 'h' : '—'], ['Ngủ sâu', rd.deepMin ? rd.deepMin + '′' : '—'], ['Nhịp nghỉ', rd.restHr ? rd.restHr + (rd.rhrDelta !== null ? ` (${rd.rhrDelta >= 0 ? '+' : ''}${rd.rhrDelta})` : '') : '—']].map(([k, v]) => `<div><div class="tiny muted">${k}</div><b class="num">${v}</b></div>`).join('')}</div>
-        <p class="small" style="margin:10px 0 0;color:${col}">${SLEEP[rd.level][2]}</p></div>`;
+    if (rd2 || rd) {
+      const level = rd2 ? rd2.level : rd.level;
+      ui.sleep = level;
+      const col = level === 'good' ? 'var(--ok)' : level === 'mid' ? 'var(--pr)' : 'var(--bad)';
+      const m = (rd2 && rd2.metrics) || {};
+      const sleepH = m.sleepH ?? (rd && rd.sleepH);
+      const deepMin = (db.health && db.health.days[today] && db.health.days[today].sleep && db.health.days[today].sleep.deepMin) || (rd && rd.deepMin);
+      const hrVal = m.hrValue ?? (rd && rd.restHr);
+      const hrDelta = m.hrDelta ?? (rd && rd.rhrDelta);
+      const thirdStat = m.spo2 ? ['SpO2', m.spo2 + '%'] : [tr('today.deepSleep'), deepMin ? deepMin + '′' : '—'];
+      leftCol += `<div class="section-t"><h2>${esc(tr('today.recovery'))}</h2><button data-act="open" data-page="health" data-id="sleep" data-range="day">${esc(tr('today.details'))}</button></div><div class="card">
+        <div class="between" style="gap:8px;align-items:center">
+          <div class="row" style="gap:8px"><span class="badge" style="background:${col};color:#0b0d10;font-size:13px;padding:3px 9px">${rd2 ? rd2.score + '/100' : '●'}</span><b style="color:${col};font-size:18px">${esc(tr('today.readiness.' + level))}</b></div>
+          <span class="small muted ellipsis">${esc(((rd2 ? rd2.why : rd.why) || []).join(' · '))}</span>
+        </div>
+        ${rd2 && rd2.illnessWarning && rd2.illnessWarning.active ? `<div class="notice" style="margin:10px 0 0">${esc(rd2.illnessWarning.message)}</div>` : ''}
+        <div class="grid3" style="margin-top:10px">${[[tr('today.sleep'), sleepH !== null && sleepH !== undefined ? sleepH + 'h' : '—'], thirdStat, [tr('today.restHr'), hrVal ? hrVal + (hrDelta !== null && hrDelta !== undefined ? ` (${hrDelta >= 0 ? '+' : ''}${hrDelta})` : '') : '—']].map(([k, v]) => `<div><div class="tiny muted">${esc(k)}</div><b class="num">${esc(v)}</b></div>`).join('')}</div>
+        <p class="small" style="margin:10px 0 0;color:${col}">${esc(rd2 && !isEn() ? rd2.advice : tr(level === 'good' ? 'today.sleepGoodTip' : level === 'mid' ? 'today.sleepMidTip' : 'today.sleepLowTip'))}</p></div>`;
     } else if (window.HealthSync && HealthSync.isNative() && (db.settings.hcConnected || miSession)) {
       const lr = db.health && db.health.lastResult;
-      h += `<div class="section-t"><h2>Hồi phục</h2></div><div class="card"><div class="between"><span class="small"><b>Chưa có giấc ngủ đêm qua</b><br><span class="muted">${lr && lr.latestSleepEnd ? 'Gần nhất trong Health Connect: ' + new Date(lr.latestSleepEnd).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }) : 'Health Connect chưa có dữ liệu ngủ'}</span></span></div><div class="grid2" style="margin-top:10px"><button class="btn sm pri" data-act="openMiFit">Mở Mi Fitness</button><button class="btn sm" data-act="hcSync" ${ui.hcBusy ? 'disabled' : ''}>${ui.hcBusy ? '<span class="spinner"></span>' : 'Đồng bộ lại'}</button></div><p class="tiny muted" style="margin:8px 0 0">Mi Fitness chỉ gửi dữ liệu sang Health Connect khi được mở. Bấm "Mở Mi Fitness", đợi nó tải xong rồi vuốt Back — app tự đồng bộ.</p></div>`;
+      leftCol += `<div class="section-t"><h2>${esc(tr('today.recovery'))}</h2></div><div class="card"><div class="between"><span class="small"><b>${esc(tr('today.noSleepLastNight'))}</b><br><span class="muted">${lr && lr.latestSleepEnd ? esc(tr('today.latestHcSleep', { time: new Date(lr.latestSleepEnd).toLocaleString(loc(), { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }) })) : esc(tr('today.hcNoSleep'))}</span></span></div><div class="grid2" style="margin-top:10px"><button class="btn sm pri" data-act="openMiFit">${esc(tr('today.openMiFit'))}</button><button class="btn sm" data-act="hcSync" ${ui.hcBusy ? 'disabled' : ''}>${ui.hcBusy ? '<span class="spinner"></span>' : esc(tr('today.resync'))}</button></div><p class="tiny muted" style="margin:8px 0 0">${esc(tr('today.miFitHint'))}</p></div>`;
     } else {
-      h += `<div class="section-t"><h2>Ngủ đêm qua</h2></div><div class="grid3">` + Object.entries(SLEEP).map(([k, v]) => `<button class="chip ${ui.sleep === k ? 'on' : ''}" style="flex-direction:column;min-height:52px;border-radius:14px;justify-content:center;gap:0" data-act="sleep" data-v="${k}"><span>${v[0]}</span><span class="tiny" style="opacity:.7">${v[1]}</span></button>`).join('') + `</div>`;
-      if (ui.sleep) h += `<p class="small" style="margin:8px 2px 0;color:${ui.sleep === 'good' ? 'var(--ok)' : 'var(--pr)'}">${SLEEP[ui.sleep][2]}</p>`;
+      const sleepOpts = [
+        ['good', tr('today.sleepGoodLabel'), tr('today.sleepGoodRange'), tr('today.sleepGoodTip')],
+        ['mid', tr('today.sleepMidLabel'), tr('today.sleepMidRange'), tr('today.sleepMidTip')],
+        ['low', tr('today.sleepLowLabel'), tr('today.sleepLowRange'), tr('today.sleepLowTip')],
+      ];
+      leftCol += `<div class="section-t"><h2>${esc(tr('today.lastNightSleep'))}</h2></div><div class="grid3">` + sleepOpts.map(([k, l0, l1]) => `<button class="chip ${ui.sleep === k ? 'on' : ''}" style="flex-direction:column;min-height:52px;border-radius:14px;justify-content:center;gap:0" data-act="sleep" data-v="${k}"><span>${esc(l0)}</span><span class="tiny" style="opacity:.7">${esc(l1)}</span></button>`).join('') + `</div>`;
+      if (ui.sleep) {
+        const hit = sleepOpts.find(x => x[0] === ui.sleep);
+        if (hit) leftCol += `<p class="small" style="margin:8px 2px 0;color:${ui.sleep === 'good' ? 'var(--ok)' : 'var(--pr)'}">${esc(hit[3])}</p>`;
+      }
     }
-    // recommended
+
+    // Recommended workout & template launcher
+    const effLevel = (rd2 && rd2.level) || (rd && rd.level) || ui.sleep || 'good';
     const doneToday = L.finished(db).filter(w => w.date === today);
     if (doneToday.length && !active) {
       const w0 = doneToday[doneToday.length - 1], st0 = L.workoutStats(w0);
-      h += `<div class="section-t"><h2>Hôm nay</h2></div><button class="hero" style="width:100%;text-align:left" data-act="open" data-page="view" data-id="${w0.id}"><div class="eyebrow" style="color:var(--ok)">Đã tập ✓</div><div class="big">${esc(w0.name)}</div><div class="small muted">${st0.sets} hiệp${st0.volume ? ' · ' + fmtKg(st0.volume) : ''}${L.durationOf(w0) ? ' · ' + L.durationOf(w0) + ' phút' : ''} · chạm để xem</div></button>`;
+      leftCol += `<div class="section-t"><h2>${esc(tr('today.title'))}</h2><button data-act="open" data-page="shareCard" data-id="${esc(w0.id)}">📸 Share PNG ›</button></div><button class="hero" style="width:100%;text-align:left" data-act="open" data-page="view" data-id="${esc(w0.id)}"><div class="eyebrow" style="color:var(--ok)">${esc(tr('today.doneEyebrow'))}</div><div class="big">${esc(w0.name)}</div><div class="small muted">${esc(tr('today.doneSub', { sets: st0.sets, vol: st0.volume ? ' · ' + fmtKg(st0.volume) : '', dur: L.durationOf(w0) ? ' · ' + L.durationOf(w0) + ' ' + tr('history.min') : '' }))}</div></button>`;
     } else if (rec && !active) {
       const last = L.sortedDesc(L.finished(db)).find(w => w.templateId === rec.id);
-      const light = rd && rd.level !== 'good';
-      h += `<div class="section-t"><h2>${rec._due ? 'Đến lượt' : 'Giáo án hôm nay'}</h2></div><div class="hero"><div class="eyebrow" style="color:var(--acc)">${esc(rec._due ? 'Buổi lâu chưa tập nhất' : rec.note ? rec.note.split('•')[0] : 'Theo lịch')}</div><div class="big">${esc(rec.name)}</div><div class="small muted">${rec.items.length} bài · lần trước: ${last ? fmtDate(last.date) : 'chưa có'}</div><div class="ex-preview">${rec.items.map(i => `<span>${esc((E[i.exerciseId] || {}).name || '?')}</span>`).join('')}</div>${light ? `<div class="grid2"><button class="btn pri" data-act="start" data-tpl="${rec.id}">Bắt đầu</button><button class="btn" data-act="start" data-tpl="${rec.id}" data-light="1">Bản nhẹ</button></div><p class="tiny muted" style="margin:8px 0 0">Hồi phục chưa tốt: bản nhẹ bớt 1 hiệp mỗi bài, giữ tạ, để dư 3 reps.</p>` : `<button class="btn pri wide" data-act="start" data-tpl="${rec.id}">Bắt đầu buổi tập</button>`}</div>`;
+      const light = effLevel !== 'good';
+      const rName = (isEn() && I18n) ? I18n.tplName(rec) : rec.name;
+      const rNote = (isEn() && I18n) ? I18n.tplNote(rec) : (rec.note || '');
+      leftCol += `<div class="section-t"><h2>${esc(rec._due ? tr('today.dueTitle') : tr('today.planTitle'))}</h2></div><div class="hero"><div class="eyebrow" style="color:var(--acc)">${esc(rec._due ? tr('today.dueEyebrow') : rNote ? rNote.split('•')[0] : tr('today.scheduledEyebrow'))}</div><div class="big">${esc(rName)}</div><div class="small muted">${esc(tr('today.planMeta', { n: rec.items.length, last: last ? fmtDate(last.date) : tr('today.neverDone') }))}</div><div class="ex-preview">${rec.items.map(i => `<span>${esc(exTitle(E[i.exerciseId] || { id: i.exerciseId }))}</span>`).join('')}</div>${light ? `<div class="grid2"><button class="btn pri" data-act="start" data-tpl="${esc(rec.id)}">${esc(tr('today.start'))}</button><button class="btn" data-act="start" data-tpl="${esc(rec.id)}" data-light="1">${esc(tr('today.startLight'))}</button></div><p class="tiny muted" style="margin:8px 0 0">${esc(tr('today.lightHint'))}</p>` : `<button class="btn pri wide" data-act="start" data-tpl="${esc(rec.id)}">${esc(tr('today.startWorkout'))}</button>`}</div>`;
     }
-    h += `<div class="section-t"><h2>${rec && !active ? 'Hoặc chọn buổi khác' : 'Bắt đầu buổi tập'}</h2></div><div class="tpl-grid">`;
+    leftCol += `<div class="section-t"><h2>${esc(rec && !active ? tr('today.pickOther') : tr('today.startWorkout'))}</h2></div><div class="tpl-grid">`;
     for (const t of db.templates) {
       if (rec && t.id === rec.id && !active) continue;
-      h += `<button class="tpl" data-act="start" data-tpl="${t.id}"><span class="mark">${esc(t.short || t.name.slice(0, 1))}</span><b>${esc(t.name)}</b><span class="tiny muted">${t.items.length} bài${t.days && t.days.length ? ' · ' + t.days.map(d => DOW[d]).join(', ') : ''}</span></button>`;
+      const tName = (isEn() && I18n) ? I18n.tplName(t) : t.name;
+      leftCol += `<button class="tpl" data-act="start" data-tpl="${esc(t.id)}"><span class="mark">${esc(t.short || tName.slice(0, 1))}</span><b>${esc(tName)}</b><span class="tiny muted">${esc(tr('today.exCount', { n: t.items.length }))}${t.days && t.days.length ? ' · ' + t.days.map(d => dowS(d)).join(', ') : ''}</span></button>`;
     }
-    h += `<button class="tpl" data-act="start" data-tpl=""><span class="mark">+</span><b>Buổi tự do</b><span class="tiny muted">Tự thêm bài khi tập</span></button></div>`;
-    h += nutritionCard(today);
+    leftCol += `<button class="tpl" data-act="start" data-tpl=""><span class="mark">+</span><b>${esc(tr('today.freestyle'))}</b><span class="tiny muted">${esc(tr('today.freestyleSub'))}</span></button></div>`;
+
+    let rightCol = nutritionCard(today);
+    if (GymTools && BodyMap) {
+      const mp = GymTools.muscleTargetProgress(db, today);
+      const hv = {}, tg = {};
+      for (const m of mp.muscles) { hv[m.muscle] = m.sets; tg[m.muscle] = m.min; }
+      const topDef = mp.deficits.slice(0, 3).map(d => `${mName(d.muscle)} −${d.deficit}`).join(' · ');
+      rightCol += `<div class="section-t"><h2>${esc(tr('progress.muscleMap'))}</h2><button data-act="tab" data-tab="progress">${esc(tr('today.details'))}</button></div>
+        <div class="card">${BodyMap.renderSVG({ mode: 'heatmap', heatVolumes: hv, targets: tg, lang: curLang() })}
+        <div class="between small" style="margin-top:10px"><span class="muted">${mp.inBandCount + mp.aboveCount}/${mp.muscles.length} ${isEn() ? 'muscles on target' : 'nhóm cơ đạt ngưỡng'}</span><b class="num">${mp.totalHardSets} ${esc(tr('history.sets'))}</b></div>
+        ${topDef ? `<p class="tiny muted" style="margin:6px 0 0">${isEn() ? 'Focus next: ' : 'Ưu tiên bù: '}${esc(topDef)}</p>` : ''}</div>`;
+    }
+
+    h += `<div class="dashboard-2col"><div>${leftCol}</div><div>${rightCol}</div></div>`;
     return h;
   }
+
   function meter(label, val, target, unit) {
     const pct = target ? Math.min(100, val / target * 100) : 0;
     const over = target && val > target * 1.05;
-    return `<div style="margin:8px 0"><div class="between small"><span class="muted">${label}</span><span class="num"><b>${val}</b>${target ? ` / ${target}` : ''} ${unit}</span></div><div class="mbar" style="display:block;margin:5px 0 0"><div class="track"><div class="fill" style="width:${pct}%;${over ? 'background:var(--pr)' : ''}"></div></div></div></div>`;
+    return `<div style="margin:8px 0"><div class="between small"><span class="muted">${esc(label)}</span><span class="num"><b>${val}</b>${target ? ` / ${target}` : ''} ${unit}</span></div><div class="mbar" style="display:block;margin:5px 0 0"><div class="track"><div class="fill" style="width:${pct}%;${over ? 'background:var(--pr)' : ''}"></div></div></div></div>`;
+  }
+  function autoTuneSummaryBlock(date) {
+    if (!GymTools) return '';
+    const at = GymTools.computeNutritionAutoTune(db, date);
+    if (!at) return '';
+    if (!at.ready) {
+      return `<div style="margin-top:10px;padding-top:8px;border-top:1px solid var(--line)" class="tiny muted">⚡ ${isEn()
+        ? `Weekly TDEE Auto-Tune: ${at.loggedDays}/5 logged kcal days · ${at.weighInCount}/3 weigh-ins${at.emaWeightKg ? ` · 10d EMA ${at.emaWeightKg} kg` : ''}`
+        : `Tự chỉnh TDEE tuần: đã có ${at.loggedDays}/5 ngày calo · ${at.weighInCount}/3 lần cân${at.emaWeightKg ? ` · EMA 10 ngày ${at.emaWeightKg} kg` : ''}`}</div>`;
+    }
+    const deltaTxt = at.suggestedDeltaKcal > 0 ? `+${at.suggestedDeltaKcal}` : String(at.suggestedDeltaKcal);
+    const hasCustom = L.num(db.nutrition && db.nutrition.customKcal) !== null;
+    return `<div style="margin-top:10px;padding:10px 12px;border-radius:12px;background:var(--s2);border:1px solid var(--line)">
+      <div class="between small"><b>⚡ ${isEn() ? 'Weekly TDEE Auto-Tune' : 'Tự chỉnh TDEE tuần'}</b><span class="badge ${at.suggestedDeltaKcal === 0 ? 'ok' : 'acc'} num">TDEE ≈ ${at.estimatedTdee} kcal</span></div>
+      <div class="tiny muted" style="margin-top:4px">${isEn()
+        ? `10d EMA: ${at.emaWeightKg} kg (${at.weeklySlopeKg > 0 ? '+' : ''}${at.weeklySlopeKg} kg/wk) · Avg intake ${at.avgIntakeKcal} kcal`
+        : esc(at.summary)}</div>
+      ${at.suggestedDeltaKcal !== 0 ? `<div class="row" style="margin-top:8px;gap:8px"><button class="btn sm pri" data-act="applyAutoTune" data-kcal="${at.suggestedKcal}">${isEn() ? `Apply ${at.suggestedKcal} kcal/d (${deltaTxt})` : `Áp dụng ${at.suggestedKcal} kcal/ngày (${deltaTxt})`}</button>${hasCustom ? `<button class="btn sm ghost" data-act="resetAutoTune">${isEn() ? 'Reset' : ' Tự động'}</button>` : ''}</div>` : (hasCustom ? `<button class="tiny muted" style="margin-top:6px;text-decoration:underline" data-act="resetAutoTune">${isEn() ? 'Reset custom kcal' : 'Xoá mức kcal ghim thủ công'}</button>` : '')}
+    </div>`;
   }
   function nutritionCard(date) {
     const t = L.nutritionTargets(db, date), it = L.intake(db, date);
-    let h = `<div class="section-t"><h2>Dinh dưỡng hôm nay</h2><button data-act="open" data-page="profile">${t.kcal ? L.GOALS[t.goal].label : 'Đặt mục tiêu'}</button></div><div class="card">`;
-    if (!t.kcal) h += `<p class="small muted" style="margin-top:0">Nhập chiều cao, tuổi và cân nặng để app tính mục tiêu calo/protein. Khi có dữ liệu từ đồng hồ, mức tiêu hao sẽ lấy theo thực tế.</p>`;
-    h += meter('Calo', it.kcal, t.kcal, 'kcal') + meter('Protein', it.protein, t.protein, 'g');
-    h += `<div class="row" style="margin-top:10px;gap:8px"><input class="inp num" id="nKcal" inputmode="numeric" placeholder="kcal" style="flex:1;min-width:0"><input class="inp num" id="nP" inputmode="numeric" placeholder="protein g" style="flex:1;min-width:0"><button class="btn pri" data-act="addFood" style="padding:0 14px">＋</button></div>
-      <input class="inp" id="nLabel" placeholder="Món (tuỳ chọn): cơm gà, whey…" style="margin-top:8px;min-height:40px">`;
+    const goalLbl = I18n ? I18n.goalLabel(t.goal) : L.GOALS[t.goal].label;
+    let h = `<div class="section-t"><h2>${esc(tr('nut.title'))}</h2><button data-act="open" data-page="profile">${esc(t.kcal ? goalLbl : tr('nut.setGoal'))}</button></div><div class="card">`;
+    if (!t.kcal) h += `<p class="small muted" style="margin-top:0">${esc(tr('nut.setupHint'))}</p>`;
+    h += meter(tr('nut.kcal'), it.kcal, t.kcal, 'kcal') + meter(tr('nut.protein'), it.protein, t.protein, 'g');
+    h += `<div class="row" style="margin-top:10px;gap:8px"><input class="inp num" id="nKcal" inputmode="numeric" placeholder="kcal" style="flex:1;min-width:0"><input class="inp num" id="nP" inputmode="numeric" placeholder="${esc(tr('nut.proteinPh'))}" style="flex:1;min-width:0"><button class="btn pri" data-act="addFood" style="padding:0 14px">＋</button></div>
+      <input class="inp" id="nLabel" placeholder="${esc(tr('nut.foodPh'))}" style="margin-top:8px;min-height:40px">`;
     const fav = {};
     for (const dd of Object.values((db.nutrition && db.nutrition.days) || {})) for (const e of dd.entries || []) { if (!e.label) continue; const k = e.label.toLowerCase(); (fav[k] = fav[k] || { label: e.label, kcal: e.kcal, p: e.p, n: 0 }).n++; }
     const favs = Object.values(fav).sort((a, b) => b.n - a.n).slice(0, 8);
     if (favs.length) h += `<div class="chips" style="margin-top:10px">${favs.map((f, i) => `<button class="chip" data-act="addFav" data-i="${i}">＋ ${esc(f.label)} <span class="dim">${L.num(f.kcal) || 0}</span></button>`).join('')}</div>`;
     ui.favs = favs;
-    if (it.entries.length) h += `<div style="margin-top:8px">${it.entries.map((e, i) => `<div class="between small" style="padding:6px 0;border-top:1px solid var(--line)"><span class="grow ellipsis">${esc(e.label || 'Bữa ' + (i + 1))} <span class="dim">${e.t ? new Date(e.t).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : ''}</span></span><span class="num">${L.num(e.kcal) || 0} kcal · ${L.num(e.p) || 0}g</span><button class="iconbtn" style="width:30px;height:30px;margin-left:8px;border-radius:9px" data-act="rmFood" data-i="${i}" aria-label="Xoá">${I.x}</button></div>`).join('')}</div>`;
-    if (t.tdee) h += `<p class="tiny dim" style="margin:8px 0 0">Tiêu hao ≈ ${t.tdee.value} kcal (${esc(t.tdee.method)})${t.trend !== null ? ` · cân nặng ${t.trend > 0 ? '+' : ''}${t.trend} kg/tuần (21 ngày)` : ''}</p>`;
+    if (it.entries.length) h += `<div style="margin-top:8px">${it.entries.map((e, i) => `<div class="between small" style="padding:6px 0;border-top:1px solid var(--line)"><span class="grow ellipsis">${esc(e.label || tr('nut.mealN', { n: i + 1 }))} <span class="dim">${e.t ? new Date(e.t).toLocaleTimeString(loc(), { hour: '2-digit', minute: '2-digit' }) : ''}</span></span><span class="num">${L.num(e.kcal) || 0} kcal · ${L.num(e.p) || 0}g</span><button class="iconbtn" style="width:30px;height:30px;margin-left:8px;border-radius:9px" data-act="rmFood" data-i="${i}" aria-label="${esc(tr('common.delete'))}">${I.x}</button></div>`).join('')}</div>`;
+    if (t.tdee) h += `<p class="tiny dim" style="margin:8px 0 0">${esc(tr('nut.tdeeLine', { kcal: t.tdee.value, method: t.tdee.method }))}${t.trend !== null ? esc(tr('nut.trendPart', { trend: (t.trend > 0 ? '+' : '') + t.trend })) : ''}</p>`;
+    h += autoTuneSummaryBlock(date);
     return h + `</div>`;
   }
   function sleepChart(days) {
@@ -195,23 +405,23 @@
       bars += `<rect x="${x.toFixed(1)}" y="${y(p.h).toFixed(1)}" width="${(bw - 2).toFixed(1)}" height="${(Hh - 18 - y(p.h)).toFixed(1)}" rx="2" fill="${p.h >= 7 ? '#3ddc97' : p.h >= 6 ? '#ffb627' : '#ff6b6b'}" opacity=".85"/>`;
       if (p.deep) bars += `<rect x="${x.toFixed(1)}" y="${y(p.deep).toFixed(1)}" width="${(bw - 2).toFixed(1)}" height="${(Hh - 18 - y(p.deep)).toFixed(1)}" rx="2" fill="#0a0c0f" opacity=".35"/>`;
     });
-    return `<svg class="chart" viewBox="0 0 ${W} ${Hh}" role="img" aria-label="Giấc ngủ"><line x1="10" x2="${W - 10}" y1="${y(7)}" y2="${y(7)}" stroke="#8d95a3" stroke-dasharray="3 3" opacity=".6"/><text x="${W - 10}" y="${y(7) - 3}" text-anchor="end">7h</text>${bars}<text x="10" y="${Hh - 4}">${fmtDate(pts[0].d)}</text><text x="${W - 10}" y="${Hh - 4}" text-anchor="end">hôm nay</text></svg>`;
+    return `<svg class="chart" viewBox="0 0 ${W} ${Hh}" role="img" aria-label="Sleep"><line x1="10" x2="${W - 10}" y1="${y(7)}" y2="${y(7)}" stroke="#8d95a3" stroke-dasharray="3 3" opacity=".6"/><text x="${W - 10}" y="${y(7) - 3}" text-anchor="end">7h</text>${bars}<text x="10" y="${Hh - 4}">${fmtDate(pts[0].d)}</text><text x="${W - 10}" y="${Hh - 4}" text-anchor="end">${esc(tr('common.today'))}</text></svg>`;
   }
 
   // ---------- HISTORY ----------
   function vHistory() {
     const ws = L.sortedDesc(L.finished(db));
-    let h = `<div class="topbar"><div><div class="eyebrow">${ws.length} buổi đã lưu</div><h1>Lịch sử</h1></div><button class="iconbtn" data-act="open" data-page="settings" aria-label="Cài đặt">${I.gear}</button></div>`;
-    if (!ws.length) return h + `<div class="empty"><b>Chưa có buổi nào</b>Bắt đầu một buổi ở tab Hôm nay, hoặc nhập backup cũ trong Cài đặt.</div>`;
+    let h = `<div class="topbar"><div><div class="eyebrow">${esc(tr('history.eyebrow', { n: ws.length }))}</div><h1>${esc(tr('history.title'))}</h1></div><button class="iconbtn" data-act="open" data-page="settings" aria-label="${esc(tr('nav.settings'))}">${I.gear}</button></div>`;
+    if (!ws.length) return h + `<div class="empty"><b>${esc(tr('history.emptyTitle'))}</b>${esc(tr('history.emptyBody'))}</div>`;
     let month = '';
     for (const w of ws) {
       const d = L.parseDate(w.date);
-      const m = `Tháng ${d.getMonth() + 1}/${d.getFullYear()}`;
-      if (m !== month) { h += `<div class="month">${m}</div>`; month = m; }
+      const m = tr('date.monthYear', { m: d.getMonth() + 1, y: d.getFullYear() });
+      if (m !== month) { h += `<div class="month">${esc(m)}</div>`; month = m; }
       const st = L.workoutStats(w), dur = L.durationOf(w);
       const prs = w.items.reduce((n, it) => n + it.sets.filter(s => s.pr && s.pr.length).length, 0);
       const cardio = w.items.filter(it => it.type === 'cardio').map(it => it.sets.filter(L.isDone).map(s => L.describeSet(s, 'cardio')).join(', ')).filter(Boolean);
-      h += `<button class="hcard" data-act="open" data-page="view" data-id="${w.id}"><div class="row"><div class="d"><b>${d.getDate()}</b><small>${DOW[d.getDay()]}</small></div><div class="grow"><div class="between"><b class="ellipsis">${esc(w.name)}</b>${prs ? `<span class="badge pr">🏆 ${prs}</span>` : ''}</div><div class="small muted">${[dur && dur + ' phút', st.sets && st.sets + ' hiệp', st.volume && fmtKg(st.volume), ...cardio].filter(Boolean).join(' · ') || 'Không có hiệp'}</div><div class="tiny dim ellipsis" style="margin-top:2px">${esc(w.items.filter(it => it.sets.some(L.isDone)).map(it => it.name).join(' · '))}</div></div></div></button>`;
+      h += `<button class="hcard" data-act="open" data-page="view" data-id="${esc(w.id)}"><div class="row"><div class="d"><b>${d.getDate()}</b><small>${dowS(d.getDay())}</small></div><div class="grow"><div class="between"><b class="ellipsis">${esc(w.name)}</b>${prs ? `<span class="badge pr">🏆 ${prs}</span>` : ''}</div><div class="small muted">${esc([dur && dur + ' ' + tr('history.min'), st.sets && st.sets + ' ' + tr('history.sets'), st.volume && fmtKg(st.volume), ...cardio].filter(Boolean).join(' · ')) || esc(tr('history.noSets'))}</div><div class="tiny dim ellipsis" style="margin-top:2px">${esc(w.items.filter(it => it.sets.some(L.isDone)).map(it => exTitle(it)).join(' · '))}</div></div></div></button>`;
     }
     return h;
   }
@@ -220,58 +430,84 @@
   function vProgress() {
     const today = L.localDate();
     const fin = L.finished(db);
-    let h = `<div class="topbar"><div><div class="eyebrow">Số liệu</div><h1>Tiến bộ</h1></div><button class="iconbtn" data-act="open" data-page="settings" aria-label="Cài đặt">${I.gear}</button></div>`;
+    let h = `<div class="topbar"><div><div class="eyebrow">${esc(tr('progress.eyebrow'))}</div><h1>${esc(tr('progress.title'))}</h1></div><button class="iconbtn" data-act="open" data-page="settings" aria-label="${esc(tr('nav.settings'))}">${I.gear}</button></div>`;
     const last28 = fin.filter(w => w.date > L.addDays(today, -28));
     const ms = L.muscleSetsByWeek(db, 5, today);
     const wks = Object.keys(ms);
     const sumW = wk => Object.values(ms[wk]).reduce((a, b) => a + b, 0);
     const prevAvg = wks.slice(0, 4).reduce((a, wk) => a + sumW(wk), 0) / 4;
-    h += `<div class="stats"><div class="stat"><div class="v num">${last28.length}</div><div class="k">buổi / 28 ngày</div></div><div class="stat"><div class="v num">${Math.round(prevAvg)}</div><div class="k">hiệp nặng / tuần (TB 4 tuần)</div></div><div class="stat"><div class="v num">${L.streakWeeks(db)}</div><div class="k">tuần liên tiếp</div></div></div>`;
-    // coach
-    h += `<button class="card" style="display:flex;align-items:center;gap:12px;width:100%;text-align:left;margin-top:12px;border-color:#3d4d14;background:linear-gradient(160deg,#1b2210,#13161b)" data-act="open" data-page="coach"><span style="color:var(--acc);width:26px">${I.spark}</span><span class="grow"><b>AI Coach</b><br><span class="small muted">Đánh giá log, đề xuất chỉnh giáo án — bạn duyệt từng thay đổi</span></span><span class="dim">›</span></button>`;
-    // heatmap
-    h += `<div class="section-t"><h2>16 tuần gần nhất</h2></div><div class="card">${heatmap(today)}</div>`;
-    // sleep / recovery / intake from the watch + food log
+    h += `<div class="stats"><div class="stat"><div class="v num">${last28.length}</div><div class="k">${esc(tr('progress.stat28d'))}</div></div><div class="stat"><div class="v num">${Math.round(prevAvg)}</div><div class="k">${esc(tr('progress.statHardSets'))}</div></div><div class="stat"><div class="v num">${L.streakWeeks(db)}</div><div class="k">${esc(tr('progress.statStreak'))}</div></div></div>`;
+    // AI Coach banner
+    h += `<button class="card" style="display:flex;align-items:center;gap:12px;width:100%;text-align:left;margin-top:12px;border-color:var(--hero-border,#3d4d14);background:var(--hero-bg,linear-gradient(160deg,#1b2210,#13161b))" data-act="open" data-page="coach"><span style="color:var(--acc);width:26px">${I.spark}</span><span class="grow"><b>${esc(tr('coach.title'))}</b><br><span class="small muted">${esc(tr('progress.coachSub'))}</span></span><span class="dim">›</span></button>`;
+
+    let colA = '';
+    let colB = '';
+
+    // 16-week consistency heatmap
+    colA += `<div class="section-t"><h2>${esc(tr('progress.last16w'))}</h2></div><div class="card">${heatmap(today)}</div>`;
+
+    // Sleep, Readiness v2 & Nutrition Auto-Tune
     const HD = (db.health && db.health.days) || {};
     const last14 = [...Array(14)].map((_, i) => HD[L.addDays(today, -i)] || {});
     const avg = a => { const v = a.filter(x => Number.isFinite(x)); return v.length ? v.reduce((p, c) => p + c, 0) / v.length : null; };
     const sAvg = avg(last14.map(d => d.sleep && d.sleep.h)), rAvg = avg(last14.map(d => d.restHr)), stAvg = avg(last14.map(d => d.steps));
     const nd = [...Array(7)].map((_, i) => L.intake(db, L.addDays(today, -i - 1))).filter(x => x.entries.length);
     const tg = L.nutritionTargets(db, today);
+    const rd2 = GymTools ? GymTools.computeReadinessV2(db, today) : null;
     if (sAvg !== null || nd.length || Object.keys(HD).length) {
-      h += `<div class="section-t"><h2>Ngủ, hồi phục & ăn uống</h2><span class="tiny muted">14 ngày</span></div><div class="card">${sleepChart(14)}
-        <div class="grid3" style="margin-top:8px">${[['Ngủ TB', sAvg !== null ? L.round1(sAvg) + 'h' : '—'], ['Nhịp nghỉ TB', rAvg !== null ? Math.round(rAvg) : '—'], ['Bước/ngày', stAvg !== null ? Math.round(stAvg).toLocaleString('vi-VN') : '—']].map(([k, v]) => `<div><div class="tiny muted">${k}</div><b class="num">${v}</b></div>`).join('')}</div>
-        <div class="grid3" style="margin-top:12px;gap:8px"><button class="btn sm" data-act="open" data-page="health" data-id="sleep">Ngủ</button><button class="btn sm" data-act="open" data-page="health" data-id="hr">Nhịp tim</button><button class="btn sm" data-act="open" data-page="health" data-id="activity">Hoạt động</button></div>
-        ${nd.length ? `<div class="grid2" style="margin-top:10px"><div><div class="tiny muted">Calo TB (${nd.length} ngày có ghi)</div><b class="num">${Math.round(avg(nd.map(x => x.kcal)))}${tg.kcal ? ` / ${tg.kcal}` : ''}</b></div><div><div class="tiny muted">Protein TB</div><b class="num">${Math.round(avg(nd.map(x => x.protein)))}${tg.protein ? ` / ${tg.protein}` : ''} g</b></div></div>` : ''}</div>`;
+      colA += `<div class="section-t"><h2>${esc(tr('progress.sleepRecNut'))}</h2><span class="tiny muted">${esc(tr('progress.14d'))}</span></div><div class="card">${sleepChart(14)}
+        <div class="grid3" style="margin-top:8px">${[[tr('progress.sleepAvg'), sAvg !== null ? L.round1(sAvg) + 'h' : '—'], [tr('progress.rhrAvg'), rAvg !== null ? Math.round(rAvg) : '—'], [tr('progress.stepsDay'), stAvg !== null ? Math.round(stAvg).toLocaleString(loc()) : '—']].map(([k, v]) => `<div><div class="tiny muted">${esc(k)}</div><b class="num">${esc(v)}</b></div>`).join('')}</div>
+        ${rd2 ? `<div class="between small" style="margin-top:10px;padding-top:8px;border-top:1px solid var(--line)"><span class="muted">${esc(tr('today.recovery'))} v2</span><b class="num" style="color:${rd2.level === 'good' ? 'var(--ok)' : rd2.level === 'mid' ? 'var(--pr)' : 'var(--bad)'}">${rd2.score}/100 · ${esc(tr('today.readiness.' + rd2.level))}</b></div>` : ''}
+        <div class="grid3" style="margin-top:12px;gap:8px"><button class="btn sm" data-act="open" data-page="health" data-id="sleep">${esc(tr('health.tab.sleep'))}</button><button class="btn sm" data-act="open" data-page="health" data-id="hr">${esc(tr('health.tab.hr'))}</button><button class="btn sm" data-act="open" data-page="health" data-id="activity">${esc(tr('health.tab.activity'))}</button></div>
+        ${nd.length ? `<div class="grid2" style="margin-top:10px"><div><div class="tiny muted">${esc(tr('progress.kcalAvg', { n: nd.length }))}</div><b class="num">${Math.round(avg(nd.map(x => x.kcal)))}${tg.kcal ? ` / ${tg.kcal}` : ''}</b></div><div><div class="tiny muted">${esc(tr('progress.proteinAvg'))}</div><b class="num">${Math.round(avg(nd.map(x => x.protein)))}${tg.protein ? ` / ${tg.protein}` : ''} g</b></div></div>` : ''}
+        ${autoTuneSummaryBlock(today)}</div>`;
     }
-    // muscles
-    const cur = ms[wks[wks.length - 1]];
-    const muscles = [...new Set([...L.MUSCLES, ...wks.flatMap(wk => Object.keys(ms[wk]))])];
-    const rows = muscles.map(m => ({ m, v: cur[m] || 0, avg: wks.slice(0, 4).reduce((a, wk) => a + (ms[wk][m] || 0), 0) / 4 })).filter(r => r.v || r.avg);
-    const max = Math.max(10, ...rows.map(r => Math.max(r.v, r.avg)));
-    h += `<div class="section-t"><h2>Hiệp nặng theo nhóm cơ</h2><span class="tiny muted">tuần này · <span style="opacity:.8">| TB 4 tuần</span></span></div><div class="card">`;
-    h += rows.length ? rows.map(r => `<div class="mbar"><span>${esc(r.m)}</span><div class="track"><div class="fill" style="width:${r.v / max * 100}%"></div><div class="avg" style="left:${r.avg / max * 100}%"></div></div><b class="num" style="text-align:right">${+r.v.toFixed(1)}</b></div>`).join('') : '<p class="muted small" style="margin:0">Chưa có dữ liệu 5 tuần gần đây.</p>';
-    h += `</div>`;
-    // exercise progress
+
+    // Anatomical BodyMap Heatmap + Weekly Muscle Target Bands
+    if (GymTools && BodyMap) {
+      const mp = GymTools.muscleTargetProgress(db, today);
+      const hv = {}, tMap = {};
+      for (const m of mp.muscles) { hv[m.muscle] = m.sets; tMap[m.muscle] = m.min; }
+      colB += `<div class="section-t"><h2>${esc(tr('progress.muscleSets'))}</h2><button data-act="open" data-page="muscleTargets">${isEn() ? 'Targets ›' : 'Ngưỡng ›'}</button></div>
+        <div class="card">
+          ${BodyMap.renderSVG({ mode: 'heatmap', heatVolumes: hv, targets: tMap, lang: curLang() })}
+          <div style="margin-top:12px">${GymTools.renderMuscleTargetsHTML(mp)}</div>
+        </div>`;
+    } else {
+      const cur = ms[wks[wks.length - 1]];
+      const muscles = [...new Set([...L.MUSCLES, ...wks.flatMap(wk => Object.keys(ms[wk]))])];
+      const rows = muscles.map(m => ({ m, v: cur[m] || 0, avg: wks.slice(0, 4).reduce((a, wk) => a + (ms[wk][m] || 0), 0) / 4 })).filter(r => r.v || r.avg);
+      const max = Math.max(10, ...rows.map(r => Math.max(r.v, r.avg)));
+      colB += `<div class="section-t"><h2>${esc(tr('progress.muscleSets'))}</h2><span class="tiny muted">${esc(tr('progress.muscleLegend'))}</span></div><div class="card">`;
+      colB += rows.length ? rows.map(r => `<div class="mbar"><span>${esc(mName(r.m))}</span><div class="track"><div class="fill" style="width:${r.v / max * 100}%"></div><div class="avg" style="left:${r.avg / max * 100}%"></div></div><b class="num" style="text-align:right">${+r.v.toFixed(1)}</b></div>`).join('') : `<p class="muted small" style="margin:0">${esc(tr('progress.noMuscleData'))}</p>`;
+      colB += `</div>`;
+    }
+
+    // Exercise progression
     const counts = {};
     for (const w of fin) for (const it of w.items) if (it.sets.some(L.isWork)) counts[it.exerciseId] = (counts[it.exerciseId] || 0) + 1;
     const exIds = Object.keys(counts).sort((a, b) => counts[b] - counts[a]);
-    h += `<div class="section-t"><h2>Theo bài tập</h2></div>`;
-    if (!exIds.length) h += `<div class="card muted small">Tập vài buổi để thấy biểu đồ tiến bộ.</div>`;
+    colB += `<div class="section-t"><h2>${esc(tr('progress.byExercise'))}</h2></div>`;
+    if (!exIds.length) colB += `<div class="card muted small">${esc(tr('progress.needMoreWorkouts'))}</div>`;
     else {
       if (!ui.progEx || !counts[ui.progEx]) ui.progEx = exIds[0];
       const E = exMap();
-      h += `<div class="chips" style="margin-bottom:10px">${exIds.map(id => `<button class="chip ${id === ui.progEx ? 'on' : ''}" data-act="progex" data-id="${id}">${esc((E[id] || {}).name || id)}</button>`).join('')}</div>`;
-      h += `<div class="card">${exerciseProgress(ui.progEx)}<button class="btn sm wide" style="margin-top:10px" data-act="open" data-page="exercise" data-id="${ui.progEx}">Chi tiết bài</button></div>`;
+      colB += `<div class="chips" style="margin-bottom:10px">${exIds.map(id => `<button class="chip ${id === ui.progEx ? 'on' : ''}" data-act="progex" data-id="${esc(id)}">${esc(exTitle(E[id] || { id, name: id }))}</button>`).join('')}</div>`;
+      colB += `<div class="card">${exerciseProgress(ui.progEx)}<button class="btn sm wide" style="margin-top:10px" data-act="open" data-page="exercise" data-id="${esc(ui.progEx)}">${esc(tr('progress.exDetail'))}</button></div>`;
     }
-    // body weight
+
+    // Body weight + 10d EMA
     const body = [...db.body].sort((a, b) => a.date.localeCompare(b.date));
-    h += `<div class="section-t"><h2>Cân nặng</h2></div><div class="card"><div class="row"><input class="inp num" id="bodyKg" inputmode="decimal" placeholder="${body.length ? body[body.length - 1].kg : 'VD: 70,5'}" style="flex:1"><button class="btn pri" data-act="addBody">Lưu hôm nay</button></div>`;
-    if (body.length > 1) h += `<div style="margin-top:12px">${lineChart(body.slice(-30).map(b => ({ x: b.date, y: b.kg })), 'kg')}</div>`;
-    if (body.length) h += `<div class="small muted" style="margin-top:8px">Gần nhất: <b style="color:var(--tx)">${body[body.length - 1].kg} kg</b> (${fmtDate(body[body.length - 1].date)})${body.length > 1 ? ` · thay đổi ${(body[body.length - 1].kg - body[0].kg > 0 ? '+' : '') + L.round1(body[body.length - 1].kg - body[0].kg)} kg từ ${fmtDate(body[0].date)}` : ''}</div>`;
-    h += `</div>`;
+    const ema = GymTools ? GymTools.emaSmoothBodyWeight(db.body, today, 10) : null;
+    colA += `<div class="section-t"><h2>${esc(tr('progress.bodyWeight'))}</h2>${ema && ema.latestEma ? `<span class="tiny muted num">EMA 10d: ${ema.latestEma} kg</span>` : ''}</div><div class="card"><div class="row"><input class="inp num" id="bodyKg" inputmode="decimal" placeholder="${esc(body.length ? body[body.length - 1].kg : 'VD: 70,5')}" style="flex:1"><button class="btn pri" data-act="addBody">${esc(tr('progress.saveToday'))}</button></div>`;
+    if (body.length > 1) colA += `<div style="margin-top:12px">${lineChart(body.slice(-30).map(b => ({ x: b.date, y: b.kg })), 'kg')}</div>`;
+    if (body.length) colA += `<div class="small muted" style="margin-top:8px">${esc(tr('progress.latestWeight'))} <b style="color:var(--tx)">${esc(body[body.length - 1].kg)} kg</b> (${fmtDate(body[body.length - 1].date)})${body.length > 1 ? ` · ${(body[body.length - 1].kg - body[0].kg > 0 ? '+' : '') + L.round1(body[body.length - 1].kg - body[0].kg)} kg (${fmtDate(body[0].date)})` : ''}</div>`;
+    colA += `</div>`;
+
+    h += `<div class="dashboard-2col"><div>${colA}</div><div>${colB}</div></div>`;
     return h;
   }
+
   function heatmap(today) {
     const start = L.addDays(L.weekStart(today), -7 * 15);
     const per = {};
@@ -285,29 +521,36 @@
       const lv = d > today ? 'future' : !v ? '' : v >= 20 ? 'l3' : v >= 10 ? 'l2' : 'l1';
       cells += `<i class="${lv} ${d === today ? 'today' : ''}" title="${d}"></i>`;
     }
-    return `<div class="heat">${cells}</div><div class="between tiny dim" style="margin-top:8px"><span>${fmtDate(start)}</span><span>ít ▢ <span style="color:#9cc61f">■</span> <span style="color:var(--acc)">■</span> nhiều</span><span>hôm nay</span></div>`;
+    return `<div class="heat">${cells}</div><div class="between tiny dim" style="margin-top:8px"><span>${fmtDate(start)}</span><span>${esc(tr('progress.less'))} ▢ <span style="color:#9cc61f">■</span> <span style="color:var(--acc)">■</span> ${esc(tr('progress.more'))}</span><span>${esc(tr('common.today'))}</span></div>`;
   }
-  function metricFor(type) { return type === 'weight' || type === 'unilateral' ? ['e1rm', 'e1RM ước tính (kg)'] : type === 'timed' ? ['sec', 'giây tốt nhất'] : type === 'cardio' ? ['min', 'phút'] : ['reps', 'reps tốt nhất']; }
+  function metricFor(type, hasWeightedBw) {
+    if (type === 'weight' || type === 'unilateral' || (type === 'bodyweight' && hasWeightedBw)) return ['e1rm', tr('progress.metric.e1rm')];
+    if (type === 'timed') return ['sec', tr('progress.metric.sec')];
+    if (type === 'cardio') return ['min', tr('progress.metric.min')];
+    return ['reps', tr('progress.metric.reps')];
+  }
   function exerciseProgress(exId) {
     const ex = exMap()[exId]; if (!ex) return '';
     const hist = L.exerciseHistory(db, exId).reverse();
-    const [k, label] = metricFor(ex.type);
+    const b = L.bests(db, exId);
+    const hasWeightedBw = ex.type === 'bodyweight' && b.e1rm !== null;
+    const [k, label] = metricFor(ex.type, hasWeightedBw);
     const pts = hist.map(({ workout, item }) => {
       const work = item.sets.filter(L.isWork);
+      const bw = item.type === 'bodyweight' ? L.recentBodyWeight(db, workout.date) : null;
       let y = null;
       for (const s of work) {
-        const v = k === 'e1rm' ? L.e1rm(s, item.type) : k === 'reps' ? L.setReps(s, item.type) : L.num(s[k]);
+        const v = k === 'e1rm' ? L.e1rm(s, item.type, bw) : k === 'reps' ? L.setReps(s, item.type) : L.num(s[k]);
         if (v !== null && (y === null || v > y)) y = v;
       }
       return { x: workout.date, y };
     }).filter(p => p.y !== null);
-    const b = L.bests(db, exId);
-    let h = `<div class="between"><b>${esc(ex.name)}</b><span class="tiny muted">${label}</span></div>`;
-    h += pts.length > 1 ? lineChart(pts.slice(-24), '') : `<p class="small muted">Cần ít nhất 2 buổi để vẽ biểu đồ.</p>`;
-    h += `<div class="grid3" style="margin-top:8px">${[['e1RM', b.e1rm && b.e1rm + ' kg'], ['Tạ nặng nhất', b.kg && b.kg + ' kg'], ['Reps nhiều nhất', b.reps]].map(([a, v]) => `<div><div class="tiny muted">${a}</div><b class="num">${v || '—'}</b></div>`).join('')}</div>`;
+    let h = `<div class="between"><b>${esc(exTitle(ex))}</b><span class="tiny muted">${esc(label)}</span></div>`;
+    h += pts.length > 1 ? lineChart(pts.slice(-24), '') : `<p class="small muted">${esc(tr('progress.need2Sessions'))}</p>`;
+    h += `<div class="grid3" style="margin-top:8px">${[[tr('progress.bestE1rm'), b.e1rm && b.e1rm + ' kg'], [tr('progress.bestKg'), b.kg && (ex.type === 'bodyweight' ? '+' : '') + b.kg + ' kg'], [tr('progress.bestReps'), b.reps]].map(([a, v]) => `<div><div class="tiny muted">${esc(a)}</div><b class="num">${esc(v || '—')}</b></div>`).join('')}</div>`;
     return h;
   }
-  function lineChart(pts, unit) {
+  function lineChart(pts) {
     const W = 320, H = 130, P = { l: 30, r: 10, t: 12, b: 20 };
     const ys = pts.map(p => p.y), lo = Math.min(...ys), hi = Math.max(...ys);
     const pad = (hi - lo) * 0.15 || Math.max(1, hi * 0.05);
@@ -317,7 +560,7 @@
     const path = pts.map((p, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)},${Y(p.y).toFixed(1)}`).join('');
     const area = path + `L${X(pts.length - 1).toFixed(1)},${H - P.b}L${X(0).toFixed(1)},${H - P.b}Z`;
     const bestI = ys.indexOf(hi);
-    return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Biểu đồ"><defs><linearGradient id="g" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#d4ff3a" stop-opacity=".28"/><stop offset="1" stop-color="#d4ff3a" stop-opacity="0"/></linearGradient></defs>
+    return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Chart"><defs><linearGradient id="g" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#d4ff3a" stop-opacity=".28"/><stop offset="1" stop-color="#d4ff3a" stop-opacity="0"/></linearGradient></defs>
       <line x1="${P.l}" x2="${W - P.r}" y1="${Y(hi)}" y2="${Y(hi)}" stroke="#272c35" stroke-dasharray="3 3"/><line x1="${P.l}" x2="${W - P.r}" y1="${Y(lo)}" y2="${Y(lo)}" stroke="#272c35" stroke-dasharray="3 3"/>
       <text x="${P.l - 4}" y="${Y(hi) + 3}" text-anchor="end">${+hi.toFixed(1)}</text><text x="${P.l - 4}" y="${Y(lo) + 3}" text-anchor="end">${+lo.toFixed(1)}</text>
       <path d="${area}" fill="url(#g)"/><path d="${path}" fill="none" stroke="#d4ff3a" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
@@ -325,54 +568,219 @@
       <text x="${P.l}" y="${H - 4}">${fmtDate(pts[0].x)}</text><text x="${W - P.r}" y="${H - 4}" text-anchor="end">${fmtDate(pts[pts.length - 1].x)}</text></svg>`;
   }
 
-  // ---------- LIBRARY ----------
+  // ---------- LIBRARY (239+ Exercises + 10 Universal Programs) ----------
+  function eqChipsHTML(activeEq, actName) {
+    const opts = isEn()
+      ? [['all', 'All'], ['home', '🏠 Home'], ['gym', '🏢 Gym'], ['dumbbell', 'Dumbbell'], ['barbell', 'Barbell'], ['machine,cable', 'Machine / Cable'], ['bodyweight', 'Bodyweight'], ['band', 'Band'], ['mobility', 'Mobility']]
+      : [['all', 'Tất cả'], ['home', '🏠 Tại nhà'], ['gym', '🏢 Phòng Gym'], ['dumbbell', 'Tạ đơn'], ['barbell', 'Tạ đòn'], ['machine,cable', 'Máy & Cáp'], ['bodyweight', 'Bodyweight'], ['band', 'Dây band'], ['mobility', 'Mobility']];
+    return `<div class="chips" style="margin-bottom:10px">${opts.map(([k, lbl]) => `<button class="chip ${activeEq === k ? 'on' : ''}" data-act="${actName}" data-v="${k}">${esc(lbl)}</button>`).join('')}</div>`;
+  }
   function vLibrary() {
-    let h = `<div class="topbar"><div><div class="eyebrow">${db.exercises.filter(e => e.type !== 'info').length} bài · ${db.templates.length} giáo án</div><h1>Thư viện</h1></div><button class="iconbtn" data-act="open" data-page="settings" aria-label="Cài đặt">${I.gear}</button></div>`;
-    h += `<div class="seg"><button class="${ui.libSeg === 'ex' ? 'on' : ''}" data-act="libseg" data-v="ex">Bài tập</button><button class="${ui.libSeg === 'tpl' ? 'on' : ''}" data-act="libseg" data-v="tpl">Giáo án</button></div>`;
+    const exCount = db.exercises.filter(e => e.type !== 'info').length;
+    let h = `<div class="topbar"><div><div class="eyebrow">${esc(tr('library.eyebrow', { ex: exCount, tpl: db.templates.length }))}</div><h1>${esc(tr('library.title'))}</h1></div><button class="iconbtn" data-act="open" data-page="settings" aria-label="${esc(tr('nav.settings'))}">${I.gear}</button></div>`;
+    h += `<div class="seg"><button class="${ui.libSeg === 'ex' ? 'on' : ''}" data-act="libseg" data-v="ex">${esc(tr('library.segEx'))}</button><button class="${ui.libSeg === 'tpl' ? 'on' : ''}" data-act="libseg" data-v="tpl">${esc(tr('library.segTpl'))}</button></div>`;
     if (ui.libSeg === 'tpl') {
-      h += `<div class="list">` + db.templates.map(t => `<button class="li" data-act="open" data-page="template" data-id="${t.id}"><div class="ph" style="color:var(--acc)">${esc(t.short || t.name.slice(0, 1))}</div><div class="grow"><b>${esc(t.name)}</b><span class="small muted">${t.items.length} bài${t.days && t.days.length ? ' · ' + t.days.map(d => DOW[d]).join(', ') : ''}</span></div><span class="chev">›</span></button>`).join('') + `</div>`;
-      return h + `<button class="btn wide" data-act="newTpl">+ Giáo án mới</button>`;
+      if (ProgramsPro && ProgramsPro.renderProgramCatalog) {
+        return h + ProgramsPro.renderProgramCatalog(db, curLang(), { category: ui.progCat || 'all' });
+      }
+      h += `<div class="list">` + db.templates.map(t => `<button class="li" data-act="open" data-page="template" data-id="${esc(t.id)}"><div class="ph" style="color:var(--acc)">${esc(t.short || t.name.slice(0, 1))}</div><div class="grow"><b>${esc(t.name)}</b><span class="small muted">${t.items.length} ${esc(tr('today.exCount', { n: '' }).trim())}</span></div><span class="chev">›</span></button>`).join('') + `</div>`;
+      return h + `<button class="btn wide" data-act="newTpl">${esc(tr('library.newTpl'))}</button>`;
     }
-    h += `<input class="inp" id="libQ" type="search" placeholder="Tìm bài, nhóm cơ…" value="${esc(ui.libQ)}" style="margin-bottom:12px">`;
-    h += `<div class="list" id="libList">${libraryList()}</div><button class="btn wide" data-act="open" data-page="exEdit" data-id="">+ Bài tập mới</button>`;
+    h += `<input class="inp" id="libQ" type="search" placeholder="${esc(tr('library.searchPh'))}" value="${esc(ui.libQ)}" style="margin-bottom:10px">`;
+    h += eqChipsHTML(ui.libEq || 'all', 'libEq');
+    h += `<div class="list" id="libList">${libraryList()}</div><button class="btn wide" data-act="open" data-page="exEdit" data-id="">${esc(tr('library.newEx'))}</button>`;
     return h;
   }
+  function filterExercises(query, eqFilter, includeInfo) {
+    if (CatalogPro && CatalogPro.search && !includeInfo) {
+      return CatalogPro.search(query, db.exercises, { equipment: eqFilter });
+    }
+    const q = (query || '').trim().toLowerCase();
+    return db.exercises.filter(e => (includeInfo || e.type !== 'info') && (!q || (e.name + ' ' + (e.nameEn || '') + ' ' + (e.muscles || []).join(' ') + ' ' + ((L.TYPES[e.type] || {}).label || '')).toLowerCase().includes(q)));
+  }
   function libraryList() {
-    const q = ui.libQ.trim().toLowerCase();
-    const list = db.exercises.filter(e => !q || (e.name + ' ' + (e.muscles || []).join(' ') + ' ' + (L.TYPES[e.type] || {}).label).toLowerCase().includes(q));
-    if (!list.length) return `<div class="empty">Không tìm thấy.</div>`;
+    const list = filterExercises(ui.libQ, ui.libEq, false);
+    if (!list.length) return `<div class="empty">${esc(tr('common.notFound'))}</div>`;
     return list.map(e => {
       const b = L.bests(db, e.id);
-      return `<button class="li" data-act="open" data-page="exercise" data-id="${e.id}">${thumb(e)}<div class="grow"><b class="ellipsis">${esc(e.name)}</b><span class="small muted">${esc((e.muscles || []).join(', ') || L.TYPES[e.type].label)}${b.e1rm ? ` · e1RM ${b.e1rm}` : b.reps ? ` · max ${b.reps} reps` : ''}</span></div><span class="chev">›</span></button>`;
+      const eqInfo = CatalogPro && e.equipment && CatalogPro.EQUIPMENT[e.equipment];
+      const eqLbl = eqInfo ? (isEn() ? eqInfo.labelEn : eqInfo.label) : '';
+      const musclesTxt = (e.muscles || []).map(mName).join(', ') || tr('type.' + e.type);
+      return `<button class="li" data-act="open" data-page="exercise" data-id="${esc(e.id)}">${thumb(e)}<div class="grow"><b class="ellipsis">${esc(exTitle(e))}</b><span class="small muted">${esc(musclesTxt)}${eqLbl ? ` · ${esc(eqLbl)}` : ''}${b.e1rm ? ` · e1RM ${b.e1rm}` : b.reps ? ` · max ${b.reps} reps` : ''}</span></div><span class="chev">›</span></button>`;
     }).join('');
   }
 
   // ---------- PAGES ----------
   const PAGES = {};
 
-  PAGES.workout = t => {
-    const w = wById(t.id);
-    if (!w) return head('Không tìm thấy buổi tập');
-    const editing = w.status === 'done';
-    const st = L.workoutStats(w);
-    let h = head(esc(w.name), editing ? 'Đang sửa buổi đã lưu' : `<span id="elapsed">${mmss((Date.now() - new Date(w.startedAt)) / 1000)}</span> · ${st.sets} hiệp xong`,
-      editing ? `<button class="btn sm pri" data-act="back">Xong</button>` : `<button class="btn sm pri" data-act="open" data-page="finish" data-id="${w.id}">Kết thúc</button>`);
-    h += `<div class="row" style="margin:6px 0 12px"><label class="small muted" for="wDate" style="white-space:nowrap">Ngày tập</label><input class="inp" id="wDate" type="date" value="${w.date}" data-wf="date" style="min-height:40px"><input class="inp" value="${esc(w.name)}" data-wf="name" aria-label="Tên buổi" style="min-height:40px"></div>`;
-    if (!w.items.length) h += `<div class="empty"><b>Chưa có bài nào</b>Thêm bài để bắt đầu ghi hiệp.</div>`;
-    w.items.forEach((it, idx) => { h += itemCard(w, it, idx); });
-    h += `<button class="btn wide" data-act="pick" data-mode="workout" data-id="${w.id}">+ Thêm bài tập</button>`;
-    if (!editing) h += `<button class="btn ghost danger wide" style="margin-top:10px" data-act="discard" data-id="${w.id}">Huỷ buổi này</button>`;
-    if (!editing) h += `<div style="height:200px"></div>` + dockHtml(w);
+  PAGES.onboarding = () => {
+    if (!ProgramsPro) return head('Onboarding');
+    if (!ui.onbState) ui.onbState = ProgramsPro.defaultOnboardingState(db);
+    return ProgramsPro.renderOnboardingPage(Object.assign({ exercises: db.exercises, db }, ui.onbState), curLang());
+  };
+
+  PAGES.muscleTargets = () => {
+    const custom = (db.settings && db.settings.muscleTargets) || {};
+    let h = head(isEn() ? 'Weekly Muscle Targets' : 'Ngưỡng hiệp nặng / tuần', isEn() ? 'Hypertrophy set bands per muscle' : 'Tối ưu 10–16 (nhóm lớn) · 6–12 (nhóm nhỏ)');
+    h += `<div class="card">`;
+    for (const m of L.MUSCLES) {
+      const def = (GymTools && GymTools.DEFAULT_MUSCLE_TARGETS[m]) || { min: 8, max: 14 };
+      const cur = custom[m] || def;
+      const lo = Array.isArray(cur) ? cur[0] : (cur.min ?? def.min);
+      const hi = Array.isArray(cur) ? cur[1] : (cur.max ?? def.max);
+      h += `<div class="between" style="padding:8px 0;border-bottom:1px solid var(--line)"><b class="small" style="min-width:96px">${esc(mName(m))}</b>
+        <div class="row" style="gap:6px"><input class="inp num" style="width:68px;min-height:38px;text-align:center" inputmode="numeric" data-mtarget="${esc(m)}" data-bound="min" value="${lo}"><span class="muted">–</span><input class="inp num" style="width:68px;min-height:38px;text-align:center" inputmode="numeric" data-mtarget="${esc(m)}" data-bound="max" value="${hi}"><span class="tiny muted">${esc(tr('history.sets'))}</span></div></div>`;
+    }
+    h += `</div><button class="btn wide" data-act="resetMuscleTargets">${isEn() ? 'Reset to Evidence Defaults' : 'Đặt lại mặc định khoa học'}</button>`;
     return h;
   };
 
-  // ---------- one-tap logging dock ----------
-  function currentSet(w) {
-    if (!w) return null;
-    for (const it of w.items) { if (it.type === 'info') continue; const i = it.sets.findIndex(s => !s.done); if (i >= 0) return { it, i }; }
-    return null;
+  PAGES.plates = () => {
+    if (!GymTools) return head(tr('plate.title'));
+    const p = ui.plate;
+    let h = head(esc(tr('plate.title')), p.itemId ? esc(isEn() ? 'Tap Apply to copy weight to set' : 'Bấm Dùng mức tạ này để điền vào hiệp') : '');
+    h += GymTools.renderPlateModalHTML(p.kg, { bar: p.bar, db, lang: curLang() });
+    if (p.itemId) {
+      const calc = GymTools.calcPlates(p.kg, { bar: p.bar, db, lang: curLang() });
+      h += `<button class="btn pri wide" data-act="plateApply" data-kg="${calc.actualKg}">${esc(tr('plate.applyWeight'))} (${calc.actualKg} kg)</button>`;
+    }
+    return h;
+  };
+
+  PAGES.swap = t => {
+    const srcEx = exMap()[t.exId] || { id: t.exId, name: t.exName || '?' };
+    let h = head(isEn() ? '1-Tap Exercise Swap' : 'Đổi bài tập tương đương', esc(exTitle(srcEx)));
+    h += eqChipsHTML(ui.swapEq || 'all', 'swapEq');
+    const cands = CatalogPro ? CatalogPro.findSubstitutes(srcEx, db.exercises, ui.swapEq || 'all') : [];
+    if (!cands.length) {
+      h += `<div class="card empty"><b>${esc(tr('common.notFound'))}</b>${isEn() ? 'Try switching the equipment filter above.' : 'Hãy thử chọn bộ lọc dụng cụ "Tất cả" ở trên.'}</div>`;
+      return h;
+    }
+    h += `<div class="list">` + cands.map(c => {
+      const eq = CatalogPro && CatalogPro.EQUIPMENT[c.equipment];
+      const eqTxt = eq ? (isEn() ? eq.labelEn : eq.label) : '';
+      const b = L.bests(db, c.id);
+      return `<button class="li" data-act="applySwap" data-cid="${esc(c.id)}">
+        ${thumb(c)}
+        <div class="grow">
+          <b class="ellipsis">${esc(exTitle(c))}</b>
+          <span class="small muted">${esc((c.muscles || []).map(mName).join(', '))}${eqTxt ? ` · ${esc(eqTxt)}` : ''}${b.e1rm ? ` · e1RM ${b.e1rm}kg` : ''}</span>
+        </div>
+        <span class="badge acc">${isEn() ? 'Swap' : 'Đổi'}</span>
+      </button>`;
+    }).join('') + `</div>`;
+    return h;
+  };
+
+  PAGES.shareCard = t => {
+    const w = wById(t.id);
+    if (!w) return head(tr('common.notFound'));
+    let h = head(isEn() ? 'Share Workout Card' : 'Ảnh thành tích & PR', '1080 × 1350 PNG');
+    h += `<div class="card" style="text-align:center;padding:14px">
+      <canvas id="shareCanvas" width="1080" height="1350" style="width:100%;max-width:380px;height:auto;border-radius:16px;border:1px solid var(--line);display:block;margin:0 auto;background:#0a0c0f"></canvas>
+    </div>
+    <div class="grid2">
+      <button class="btn pri" data-act="doShareCard" data-id="${esc(w.id)}" data-mode="share">${I.share} ${isEn() ? 'Share Image' : 'Chia sẻ ảnh'}</button>
+      <button class="btn" data-act="doShareCard" data-id="${esc(w.id)}" data-mode="download">${isEn() ? 'Download PNG' : 'Tải ảnh PNG'}</button>
+    </div>`;
+    return h;
+  };
+  function renderSharePreviewCanvas(wId) {
+    if (!GymTools) return;
+    const w = wById(wId);
+    const cv = $('#shareCanvas');
+    if (w && cv) GymTools.renderShareCardCanvas(w, db, curLang(), cv).catch(() => {});
   }
-  function isDbItem(it) { return it.type === 'unilateral' || L.isDumbbellName(it.name); }
+
+  PAGES.csvImport = () => {
+    let h = head(esc(tr('csvImport.title')), esc(tr('csvImport.sub')));
+    h += `<div class="card">
+      <label class="f">${esc(tr('csvImport.unitLabel'))}</label>
+      <div class="chips" style="margin-bottom:12px">
+        ${[['auto', tr('csvImport.unitAuto')], ['kg', tr('csvImport.unitKg')], ['lbs', tr('csvImport.unitLbs')]].map(([k, l]) => `<button class="chip ${ui.csvUnit === k ? 'on' : ''}" data-act="csvUnit" data-v="${k}">${esc(l)}</button>`).join('')}
+      </div>
+      <button class="btn pri wide" data-act="pickWorkoutCsv">${esc(tr('csvImport.pickBtn'))}</button>
+      <p class="tiny muted" style="margin:8px 0 0">${esc(tr('csvImport.mergeNote'))}</p>
+    </div>`;
+    if (ui.csvPreview) {
+      const p = ui.csvPreview;
+      h += `<div class="card" style="border-color:var(--acc-border,rgba(212,255,58,.45))">
+        <div class="between" style="margin-bottom:6px"><b>${esc(tr('csvImport.detected', { format: (p.format || '').toUpperCase() }))}</b><span class="badge acc num">${p.setsCount} ${esc(tr('history.sets'))}</span></div>
+        <p class="small" style="margin:0 0 10px">${esc(tr('csvImport.preview', { workouts: p.workouts.length, sets: p.setsCount, newEx: p.newExCount }))}</p>
+        ${p.warnings && p.warnings.length ? `<p class="tiny" style="color:var(--pr);margin:0 0 10px">${esc(p.warnings.slice(0, 3).join(' · '))}</p>` : ''}
+        <button class="btn pri wide" data-act="confirmWorkoutCsv">${esc(tr('csvImport.importBtn', { n: p.workouts.length }))}</button>
+      </div>`;
+    }
+    return h;
+  };
+
+  PAGES.workout = t => {
+    const w = wById(t.id);
+    if (!w) return head(tr('workout.notFound'));
+    const editing = w.status === 'done';
+    const st = L.workoutStats(w);
+    const ssMap = L.supersetLabels(w.items);
+
+    const hudBtn = !editing ? `<button class="btn sm ${ui.hudMode ? 'pri' : ''}" data-act="toggleHud" title="${esc(tr('hud.standMode'))}">${esc(ui.hudMode ? tr('hud.exit') : 'HUD')}</button>` : '';
+    let h = head(esc(w.name), editing ? esc(tr('workout.editingSaved')) : `<span id="elapsed">${mmss((Date.now() - new Date(w.startedAt)) / 1000)}</span> · ${esc(tr('workout.setsDone', { n: st.sets }))}`,
+      `<div class="row" style="gap:6px">${hudBtn}${editing ? `<button class="btn sm pri" data-act="back">${esc(tr('common.done'))}</button>` : `<button class="btn sm pri" data-act="open" data-page="finish" data-id="${esc(w.id)}">${esc(tr('workout.finishBtn'))}</button>`}</div>`);
+
+    // Dedicated Gym Stand Landscape HUD panel when active
+    if (ui.hudMode && !editing) {
+      const cur = currentSet(w);
+      const curIdx = cur ? w.items.indexOf(cur.it) : -1;
+      const curLb = curIdx >= 0 ? ssMap[curIdx] : null;
+      const sug = cur ? L.suggestion(db, cur.it, w.id, db.settings.kgStep) : null;
+      const leftSec = rest ? (rest.endAt - Date.now()) / 1000 : (Date.now() - new Date(w.startedAt)) / 1000;
+      h += `<div class="hud-panel">
+        <div style="text-align:center">
+          <div class="eyebrow">${rest ? esc(tr('dock.rest')) + (rest.label ? ' · ' + esc(rest.label) : '') : esc(w.name)}</div>
+          <div class="hud-clock ${rest && leftSec <= 0 ? 'over' : ''}" id="hudClock">${mmss(rest ? (leftSec > 0 ? Math.ceil(leftSec) : leftSec) : leftSec)}</div>
+        </div>
+        ${cur ? `<div class="card" style="text-align:center;padding:18px">
+          <div>${curLb ? `<span class="ss-badge" style="font-size:14px;margin-right:8px">⚡ ${esc(curLb.tag)}</span>` : ''}<b style="font-size:clamp(22px,4vw,34px)">${esc(exTitle(cur.it))}</b></div>
+          ${sug && sug.text ? `<div class="small" style="color:var(--acc);margin-top:8px">${esc(sug.text)}</div>` : ''}
+        </div>` : ''}
+      </div>` + dockHtml(w, ssMap);
+      return h;
+    }
+
+    h += `<div class="row" style="margin:6px 0 12px"><label class="small muted" for="wDate" style="white-space:nowrap">${esc(tr('workout.date'))}</label><input class="inp" id="wDate" type="date" value="${esc(w.date)}" data-wf="date" style="min-height:40px"><input class="inp" value="${esc(w.name)}" data-wf="name" aria-label="${esc(tr('workout.nameAria'))}" style="min-height:40px"></div>`;
+    if (!w.items.length) h += `<div class="empty"><b>${esc(tr('workout.emptyTitle'))}</b>${esc(tr('workout.emptyBody'))}</div>`;
+
+    // Render exercise cards, wrapping consecutive Superset pairs in .superset-group brackets
+    let idx = 0;
+    while (idx < w.items.length) {
+      const lb = ssMap[idx];
+      if (lb) {
+        h += `<div class="superset-group"><div class="between" style="margin:2px 4px 8px"><span class="ss-badge">⚡ Superset ${esc(lb.group)} (${lb.total} ${isEn() ? 'exercises' : 'bài luân phiên'})</span></div>`;
+        while (idx < w.items.length && ssMap[idx] && ssMap[idx].group === lb.group) {
+          h += itemCard(w, w.items[idx], idx, ssMap[idx]);
+          idx++;
+        }
+        h += `</div>`;
+      } else {
+        h += itemCard(w, w.items[idx], idx, null);
+        idx++;
+      }
+    }
+
+    h += `<button class="btn wide" data-act="pick" data-mode="workout" data-id="${esc(w.id)}">${esc(tr('workout.addEx'))}</button>`;
+    if (!editing) h += `<button class="btn ghost danger wide" style="margin-top:10px" data-act="discard" data-id="${esc(w.id)}">${esc(tr('workout.discard'))}</button>`;
+    if (!editing) h += `<div style="height:210px"></div>` + dockHtml(w, ssMap);
+    return h;
+  };
+
+  // ---------- one-tap logging dock (Superset A1 -> A2 aware) ----------
+  function currentSet(w) {
+    return L.nextActiveSet(w);
+  }
+  function isDbItem(it) {
+    const ex = exMap()[it.exerciseId];
+    if (ex && ex.loadMode === 'per_side_db') return true;
+    if (ex && (ex.loadMode === 'barbell_total' || ex.loadMode === 'stack')) return false;
+    return it.type === 'unilateral' || L.isDumbbellName(it.name);
+  }
   function stepKg(it, kg, dir) {
     const v = L.num(kg) || 0;
     const owned = isDbItem(it) && it.type !== 'bodyweight' ? L.ownedDumbbells(db) : [];
@@ -398,23 +806,26 @@
     };
     return ui.dock;
   }
-  function dockHtml(w) {
+  function dockHtml(w, ssMapArg) {
     const cur = currentSet(w);
-    const restRow = rest ? `<div class="dock-rest" id="dockRestRow"><span class="small muted">Nghỉ</span><b class="num" id="dockClock">0:00</b><span class="grow"></span><button class="btn sm" data-act="restAdj" data-v="-15">−15</button><button class="btn sm" data-act="restAdj" data-v="15">+15</button><button class="btn sm" data-act="restStop">Bỏ</button><i class="dock-bar" id="dockBar"></i></div>` : '';
-    if (!cur) return w.items.length ? `<div class="dock">${restRow}<button class="btn pri wide" style="min-height:58px;font-size:17px" data-act="open" data-page="finish" data-id="${w.id}">Kết thúc buổi ✓</button></div>` : '';
+    const ssMap = ssMapArg || L.supersetLabels(w.items);
+    const restRow = rest ? `<div class="dock-rest" id="dockRestRow"><span class="small muted">${esc(tr('dock.rest'))}</span><b class="num" id="dockClock">0:00</b><span class="grow small muted ellipsis">${esc(rest.label || '')}</span><button class="btn sm" data-act="restAdj" data-v="-15">−15</button><button class="btn sm" data-act="restAdj" data-v="15">+15</button><button class="btn sm" data-act="restStop">${esc(tr('dock.skip'))}</button><i class="dock-bar" id="dockBar"></i></div>` : '';
+    if (!cur) return w.items.length ? `<div class="dock">${restRow}<button class="btn pri wide" style="min-height:58px;font-size:17px" data-act="open" data-page="finish" data-id="${esc(w.id)}">${esc(tr('dock.finishWorkout'))}</button></div>` : '';
     const { it, i } = cur, d = dockInit(w, cur);
+    const curIdx = w.items.indexOf(it);
+    const lb = ssMap[curIdx];
     const n = it.sets.slice(0, i + 1).filter(x => !x.warmup).length, total = it.sets.filter(x => !x.warmup).length;
     const warm = it.sets[i].warmup;
-    const stepper = (f, label, val) => `<div class="dstep"><button data-act="dockStep" data-f="${f}" data-d="-1" aria-label="Giảm ${label}">−</button><div class="dval"><input class="num" data-dock="${f}" inputmode="decimal" value="${val ?? ''}" aria-label="${label}"><small>${label}</small></div><button data-act="dockStep" data-f="${f}" data-d="1" aria-label="Tăng ${label}">+</button></div>`;
+    const stepper = (f, label, val) => `<div class="dstep"><button data-act="dockStep" data-f="${f}" data-d="-1" aria-label="-${esc(label)}">−</button><div class="dval"><input class="num" data-dock="${f}" inputmode="decimal" value="${esc(val ?? '')}" aria-label="${esc(label)}"><small>${esc(label)}</small></div><button data-act="dockStep" data-f="${f}" data-d="1" aria-label="+${esc(label)}">+</button></div>`;
     let controls;
-    if (it.type === 'cardio') controls = stepper('min', 'phút', d.min);
-    else if (it.type === 'timed') controls = stepper('sec', 'giây', d.sec) + stepper('kg', '+kg', d.kg);
-    else if (it.type === 'band') controls = `<div class="dstep"><div class="dval" style="width:100%"><input data-dock="band" value="${esc(d.band)}" placeholder="dây" aria-label="Dây"><small>dây</small></div></div>` + stepper('reps', it.type === 'unilateral' ? 'reps/bên' : 'reps', d.reps);
-    else controls = stepper('kg', it.type === 'bodyweight' ? '+kg' : isDbItem(it) ? 'kg/quả' : 'kg', d.kg) + stepper('reps', it.type === 'unilateral' ? 'reps/bên' : 'reps', d.reps);
-    const rir = it.type === 'cardio' ? '' : `<div class="drir"><span class="tiny muted">RIR</span>${[0, 1, 2, 3].map(v => `<button class="${d.rir === v ? 'on' : ''}" data-act="dockRir" data-v="${v}">${v === 3 ? '3+' : v}</button>`).join('')}</div>`;
+    if (it.type === 'cardio') controls = stepper('min', tr('workout.colMin').toLowerCase(), d.min);
+    else if (it.type === 'timed') controls = stepper('sec', tr('workout.colSec').toLowerCase(), d.sec) + stepper('kg', '+kg', d.kg);
+    else if (it.type === 'band') controls = `<div class="dstep"><div class="dval" style="width:100%"><input data-dock="band" maxlength="12" value="${esc(d.band)}" placeholder="${esc(tr('workout.colBand').toLowerCase())}" aria-label="${esc(tr('workout.colBand'))}"><small>${esc(tr('workout.colBand').toLowerCase())}</small></div></div>` + stepper('reps', it.type === 'unilateral' ? tr('workout.colRepsSide') : 'reps', d.reps);
+    else controls = stepper('kg', it.type === 'bodyweight' ? '+kg' : isDbItem(it) ? tr('workout.colKgDb') : 'kg', d.kg) + stepper('reps', it.type === 'unilateral' ? tr('workout.colRepsSide') : 'reps', d.reps);
+    const rir = it.type === 'cardio' ? '' : `<div class="drir"><span class="tiny muted">RIR</span>${[0, 1, 2, 3].map(v => `<button class="${d.rir === v ? 'on' : ''}" data-act="dockRir" data-v="${v}">${v === 3 ? '3+' : v}</button>`).join('')}${(it.type === 'weight' || it.type === 'unilateral') ? `<span class="grow"></span><button class="tiny muted" style="min-width:auto;padding:0 8px" data-act="plates" data-item="${esc(it.id)}" title="${esc(tr('plate.title'))}">🧮</button>` : ''}</div>`;
     return `<div class="dock">${restRow}
-      <div class="dock-head"><b class="ellipsis">${esc(it.name)}</b><span class="small muted num">${warm ? 'Khởi động' : `Hiệp ${n}/${total}`}${d.lastTxt ? ` · trước ${esc(d.lastTxt)}` : ''}</span></div>
-      <div class="dock-main"><div class="dock-ctrls">${controls}</div><button class="dock-ok" data-act="dockTick" aria-label="Hoàn thành hiệp">${I.check}</button></div>${rir}</div>`;
+      <div class="dock-head">${lb ? `<span class="ss-badge">${esc(lb.tag)}</span>` : ''}<b class="ellipsis">${esc(exTitle(it))}</b><span class="small muted num">${esc(warm ? tr('dock.warmup') : tr('dock.setOf', { n, total }))}${d.lastTxt ? ` · ${esc(tr('dock.prevSet', { val: d.lastTxt }))}` : ''}</span></div>
+      <div class="dock-main"><div class="dock-ctrls">${controls}</div><button class="dock-ok" data-act="dockTick" aria-label="${esc(tr('dock.completeAria'))}">${I.check}</button></div>${rir}</div>`;
   }
   function updateDockValues() {
     const d = ui.dock; if (!d) return;
@@ -449,34 +860,50 @@
     }
     return { ph, lastSet };
   }
-  function itemCard(w, it, idx) {
-    const ex = exMap()[it.exerciseId] || { name: it.name, type: it.type };
+  function itemCard(w, it, idx, ssLb) {
+    const ex = exMap()[it.exerciseId] || { id: it.exerciseId, name: it.name, type: it.type };
     if (w.status === 'active' && it.sets.length && it.sets.every(s => s.done) && !ui.openItems[it.id]) {
-      return `<button class="ex" id="it-${it.id}" style="display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:12px 14px" data-act="openItem" data-item="${it.id}"><span class="badge ok">✓</span><span class="grow"><b class="ellipsis" style="display:block">${esc(it.name)}</b><span class="small muted num">${it.sets.map(s => (s.warmup ? 'K ' : '') + shortSet(s, it.type)).join(' · ')}</span></span>${it.sets.some(s => s.pr && s.pr.length) ? '<span class="badge pr">PR</span>' : ''}<span class="dim small">Sửa</span></button>`;
+      return `<button class="ex" id="it-${esc(it.id)}" style="display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:12px 14px" data-act="openItem" data-item="${esc(it.id)}"><span class="badge ok">✓</span>${ssLb ? `<span class="ss-badge">${esc(ssLb.tag)}</span>` : ''}<span class="grow"><b class="ellipsis" style="display:block">${esc(exTitle(it))}</b><span class="small muted num">${esc(it.sets.map(s => (s.warmup ? tr('workout.warmShort') + ' ' : '') + shortSet(s, it.type)).join(' · '))}</span></span>${it.sets.some(s => s.pr && s.pr.length) ? '<span class="badge pr">PR</span>' : ''}<span class="dim small">${esc(tr('common.edit'))}</span></button>`;
     }
     const cols = COLS[it.type] || COLS.weight;
     const last = L.lastPerformance(db, it.exerciseId, w.id);
     const sug = w.status === 'active' ? L.suggestion(db, it, w.id, db.settings.kgStep) : null;
     const curSet = w.status === 'active' ? currentSet(w) : null;
     const tg = it.target || {};
-    const tgt = it.type === 'cardio' ? '' : `${tg.sets || it.sets.length} × ${tg.repLow ? (tg.repLow === tg.repHigh ? tg.repLow : tg.repLow + '–' + tg.repHigh) : '?'} · nghỉ ${tg.rest || 90}s`;
-    let h = `<div class="ex" id="it-${it.id}"><div class="ex-h">${thumb(ex)}<div class="grow"><b>${esc(it.name)}</b><span class="small muted">${esc(tgt)}${last ? ` · lần trước ${fmtDate(last.workout.date)}` : ''}</span></div>
-      <div class="ex-tools"><button data-act="open" data-page="exercise" data-id="${it.exerciseId}" aria-label="Hướng dẫn">${I.info}</button><button data-act="moveItem" data-id="${w.id}" data-i="${idx}" data-d="-1" aria-label="Lên">${I.up}</button><button data-act="moveItem" data-id="${w.id}" data-i="${idx}" data-d="1" aria-label="Xuống">${I.down}</button><button data-act="rmItem" data-id="${w.id}" data-i="${idx}" aria-label="Xoá bài">${I.x}</button></div></div>`;
+    const tgt = it.type === 'cardio' ? '' : `${tg.sets || it.sets.length} × ${tg.repLow ? (tg.repLow === tg.repHigh ? tg.repLow : tg.repLow + '–' + tg.repHigh) : '?'} · ${tr('workout.restTarget', { sec: tg.rest || 90 })}`;
+    const canSuperset = w.items.length >= 2 && it.type !== 'info';
+    const isLoaded = it.type === 'weight' || it.type === 'unilateral';
+    const hasWarmups = it.sets.some(s => s.warmup);
+
+    let h = `<div class="ex" id="it-${esc(it.id)}"><div class="ex-h">${thumb(ex)}<div class="grow"><b>${ssLb ? `<span class="ss-badge" style="margin-right:6px">${esc(ssLb.tag)}</span>` : ''}${esc(exTitle(it))}</b><span class="small muted">${esc(tgt)}${last ? ` · ${esc(tr('workout.lastDate', { date: fmtDate(last.workout.date) }))}` : ''}</span></div>
+      <div class="ex-tools">
+        ${canSuperset ? `<button data-act="superset" data-id="${esc(w.id)}" data-i="${idx}" title="${esc(ssLb ? tr('superset.unlink') : tr('superset.linkNext'))}" style="${ssLb ? 'color:var(--acc);background:var(--acc-soft)' : ''}">${I.link}</button>` : ''}
+        <button data-act="swapItem" data-id="${esc(w.id)}" data-item="${esc(it.id)}" title="Swap" aria-label="Swap">${I.swap}</button>
+        <button data-act="open" data-page="exercise" data-id="${esc(it.exerciseId)}" aria-label="${esc(tr('library.guide'))}">${I.info}</button>
+        <button data-act="moveItem" data-id="${esc(w.id)}" data-i="${idx}" data-d="-1" aria-label="Up">${I.up}</button>
+        <button data-act="moveItem" data-id="${esc(w.id)}" data-i="${idx}" data-d="1" aria-label="Down">${I.down}</button>
+        <button data-act="rmItem" data-id="${esc(w.id)}" data-i="${idx}" aria-label="${esc(tr('common.delete'))}">${I.x}</button>
+      </div></div>`;
     if (sug && sug.text) h += `<div class="hint ${sug.up ? 'up' : ''}">${sug.up ? '↑ ' : '💡 '}${esc(sug.text)}</div>`;
-    h += `<table class="sets"><thead><tr><th class="idx">#</th><th>Trước</th>${cols.map(c => `<th>${c[0] === 'kg' && it.type !== 'bodyweight' && it.type !== 'timed' && L.isDumbbellName(it.name) ? 'kg/quả' : c[1]}</th>`).join('')}<th class="ok"></th></tr></thead><tbody>`;
+    h += `<table class="sets"><thead><tr><th class="idx">#</th><th>${esc(tr('workout.colPrev'))}</th>${cols.map(c => `<th>${esc(c[0] === 'kg' && it.type !== 'bodyweight' && it.type !== 'timed' && isDbItem(it) ? tr('workout.colKgDb') : c[1])}</th>`).join('')}<th class="ok"></th></tr></thead><tbody>`;
     it.sets.forEach((s, i) => {
       const { ph, lastSet } = placeholders(w, it, i, last, sug);
       const n = it.sets.slice(0, i + 1).filter(x => !x.warmup).length;
       const isCur = curSet && curSet.it === it && curSet.i === i;
-      h += `<tr class="${s.done ? 'done' : ''}${isCur ? ' cur' : ''}" data-row="${it.id}:${i}"><td class="idx"><button class="${s.warmup ? 'w' : ''}" data-act="warm" data-item="${it.id}" data-set="${i}" aria-label="Đổi hiệp khởi động">${s.warmup ? 'K' : n}</button></td><td class="prev">${esc(shortSet(lastSet, it.type)) || '—'}</td>`;
+      h += `<tr class="${s.done ? 'done' : ''}${isCur ? ' cur' : ''}" data-row="${esc(it.id)}:${i}"><td class="idx"><button class="${s.warmup ? 'w' : ''}" data-act="warm" data-item="${esc(it.id)}" data-set="${i}" aria-label="${esc(tr('workout.warmAria'))}">${s.warmup ? esc(tr('workout.warmShort')) : n}</button></td><td class="prev">${esc(shortSet(lastSet, it.type)) || '—'}</td>`;
       for (const [f, , mode] of cols) {
         const v = s[f] === undefined || s[f] === null ? '' : s[f];
-        h += `<td><input data-item="${it.id}" data-set="${i}" data-f="${f}" value="${esc(v)}" placeholder="${esc(NO_FILL.has(f) ? '' : ph[f] || '')}" data-ph="${esc(NO_FILL.has(f) ? '' : ph[f] || '')}" inputmode="${mode}" ${mode === 'text' ? 'type="text" maxlength="12"' : 'type="text"'} autocomplete="off" enterkeyhint="next"></td>`;
+        h += `<td><input data-item="${esc(it.id)}" data-set="${i}" data-f="${f}" value="${esc(v)}" placeholder="${esc(NO_FILL.has(f) ? '' : ph[f] || '')}" data-ph="${esc(NO_FILL.has(f) ? '' : ph[f] || '')}" inputmode="${mode}" ${mode === 'text' ? 'type="text" maxlength="12"' : 'type="text"'} autocomplete="off" enterkeyhint="next"></td>`;
       }
-      h += `<td class="ok"><button data-act="tick" data-item="${it.id}" data-set="${i}" aria-label="Hoàn thành hiệp">${I.check}</button>${s.pr && s.pr.length ? '<span class="pr-tag">PR</span>' : ''}</td></tr>`;
+      h += `<td class="ok"><button data-act="tick" data-item="${esc(it.id)}" data-set="${i}" aria-label="${esc(tr('dock.completeAria'))}">${I.check}</button>${s.pr && s.pr.length ? '<span class="pr-tag">PR</span>' : ''}</td></tr>`;
     });
-    h += `</tbody></table><div class="ex-note"><input data-inote="${it.id}" value="${esc(it.note || '')}" placeholder="Ghi chú bài (đau, đổi tạ, cảm giác…)"></div>
-      <div class="ex-foot"><button class="btn sm" data-act="addSet" data-item="${it.id}">+ Hiệp</button><button class="btn sm ghost" data-act="rmSet" data-item="${it.id}">− Hiệp</button></div></div>`;
+    h += `</tbody></table><div class="ex-note"><input data-inote="${esc(it.id)}" value="${esc(it.note || '')}" placeholder="${esc(tr('workout.notePh'))}"></div>
+      <div class="ex-foot" style="flex-wrap:wrap">
+        <button class="btn sm" data-act="addSet" data-item="${esc(it.id)}">${esc(tr('workout.addSet'))}</button>
+        <button class="btn sm ghost" data-act="rmSet" data-item="${esc(it.id)}">${esc(tr('workout.rmSet'))}</button>
+        ${isLoaded && w.status === 'active' && !hasWarmups ? `<button class="btn sm ghost" data-act="addWarmups" data-item="${esc(it.id)}">${isEn() ? '+ Warm-ups' : '+ Khởi động'}</button>` : ''}
+        ${isLoaded ? `<button class="btn sm ghost" data-act="plates" data-item="${esc(it.id)}">${I.disc} ${isEn() ? 'Plates' : 'Bánh tạ'}</button>` : ''}
+      </div></div>`;
     return h;
   }
 
@@ -485,178 +912,246 @@
     const st = L.workoutStats(w);
     const mins = Math.max(1, Math.round((Date.now() - new Date(w.startedAt)) / 60000));
     const prs = [];
-    for (const it of w.items) for (const s of it.sets) if (s.pr && s.pr.length) prs.push(`${it.name}: ${L.describeSet(s, it.type)}`);
+    for (const it of w.items) for (const s of it.sets) if (s.pr && s.pr.length) prs.push(`${exTitle(it)}: ${L.describeSet(s, it.type)}`);
     const todayBody = db.body.find(b => b.date === w.date);
-    let h = head('Kết thúc buổi', esc(w.name));
-    h += `<div class="stats" style="margin-bottom:12px"><div class="stat"><div class="v num">${st.sets}</div><div class="k">hiệp nặng</div></div><div class="stat"><div class="v num">${st.volume ? fmtKg(st.volume) : '—'}</div><div class="k">khối lượng</div></div><div class="stat"><div class="v num">${prs.length}</div><div class="k">PR</div></div></div>`;
-    if (prs.length) h += `<div class="card" style="border-color:#6b5112"><h3 style="color:var(--pr)">🏆 Kỷ lục mới</h3>${prs.map(p => `<div class="small">${esc(p)}</div>`).join('')}</div>`;
-    h += `<div class="card"><div class="grid2"><div class="field"><label class="f">Thời lượng (phút)</label><input class="inp num" data-wf="durationMin" inputmode="numeric" value="${esc(w.durationMin ?? mins)}"></div><div class="field"><label class="f">Ngủ đêm qua (giờ)</label><input class="inp num" data-wf="sleepH" inputmode="decimal" value="${esc(w.sleepH ?? '')}" placeholder="${(db.health && db.health.days[w.date] && db.health.days[w.date].sleep) ? db.health.days[w.date].sleep.h + ' (đồng hồ)' : 'VD: 6,5'}"></div></div>
-      <label class="f">RPE cả buổi (1 nhẹ – 10 kiệt sức)</label><div class="chips" style="margin-bottom:12px">${[5, 6, 7, 8, 9, 10].map(v => `<button class="chip ${L.num(w.rpe) === v ? 'on' : ''}" data-act="rpe" data-id="${w.id}" data-v="${v}">${v}</button>`).join('')}</div>
-      <div class="grid2"><div class="field"><label class="f">Nhịp tim TB (đồng hồ)</label><input class="inp num" data-wf="avgHr" inputmode="numeric" value="${esc(w.avgHr ?? '')}" placeholder="bpm"></div><div class="field"><label class="f">kcal (đồng hồ)</label><input class="inp num" data-wf="kcal" inputmode="numeric" value="${esc(w.kcal ?? '')}"></div></div>
-      <div class="field"><label class="f">Cân nặng hôm nay (tuỳ chọn)</label><input class="inp num" id="finBody" inputmode="decimal" value="${todayBody ? todayBody.kg : ''}" placeholder="kg"></div>
-      <div class="field" style="margin:0"><label class="f">Ghi chú buổi</label><textarea class="inp" data-wf="notes" placeholder="Phục hồi, đau mỏi, thay đổi…">${esc(w.notes || '')}</textarea></div></div>`;
-    h += `<button class="btn pri wide" data-act="finish" data-id="${w.id}">Lưu buổi tập</button><p class="tiny muted" style="text-align:center">Hiệp chưa tick ✓ sẽ không được lưu.</p>`;
+    let h = head(esc(tr('finish.title')), esc(w.name));
+    h += `<div class="stats" style="margin-bottom:12px"><div class="stat"><div class="v num">${st.sets}</div><div class="k">${esc(tr('finish.hardSets'))}</div></div><div class="stat"><div class="v num">${st.volume ? fmtKg(st.volume) : '—'}</div><div class="k">${esc(tr('finish.volume'))}</div></div><div class="stat"><div class="v num">${prs.length}</div><div class="k">PR</div></div></div>`;
+    if (prs.length) h += `<div class="card" style="border-color:#6b5112"><h3 style="color:var(--pr)">${esc(tr('finish.newPrs'))}</h3>${prs.map(p => `<div class="small">${esc(p)}</div>`).join('')}</div>`;
+    h += `<div class="card"><div class="grid2"><div class="field"><label class="f">${esc(tr('finish.duration'))}</label><input class="inp num" data-wf="durationMin" inputmode="numeric" value="${esc(w.durationMin ?? mins)}"></div><div class="field"><label class="f">${esc(tr('finish.sleepLastNight'))}</label><input class="inp num" data-wf="sleepH" inputmode="decimal" value="${esc(w.sleepH ?? '')}" placeholder="${(db.health && db.health.days[w.date] && db.health.days[w.date].sleep) ? esc(tr('finish.fromWatch', { v: db.health.days[w.date].sleep.h })) : 'VD: 6,5'}"></div></div>
+      <label class="f">${esc(tr('finish.sessionRpe'))}</label><div class="chips" style="margin-bottom:12px">${[5, 6, 7, 8, 9, 10].map(v => `<button class="chip ${L.num(w.rpe) === v ? 'on' : ''}" data-act="rpe" data-id="${esc(w.id)}" data-v="${v}">${v}</button>`).join('')}</div>
+      <div class="grid2"><div class="field"><label class="f">${esc(tr('finish.avgHrWatch'))}</label><input class="inp num" data-wf="avgHr" inputmode="numeric" value="${esc(w.avgHr ?? '')}" placeholder="bpm"></div><div class="field"><label class="f">${esc(tr('finish.kcalWatch'))}</label><input class="inp num" data-wf="kcal" inputmode="numeric" value="${esc(w.kcal ?? '')}"></div></div>
+      <div class="field"><label class="f">${esc(tr('finish.bodyToday'))}</label><input class="inp num" id="finBody" inputmode="decimal" value="${esc(todayBody ? todayBody.kg : '')}" placeholder="kg"></div>
+      <div class="field" style="margin:0"><label class="f">${esc(tr('finish.notes'))}</label><textarea class="inp" data-wf="notes" placeholder="${esc(tr('finish.notesPh'))}">${esc(w.notes || '')}</textarea></div></div>`;
+    h += `<button class="btn pri wide" data-act="finish" data-id="${esc(w.id)}">${esc(tr('finish.saveWorkout'))}</button><p class="tiny muted" style="text-align:center">${esc(tr('finish.uncheckedNote'))}</p>`;
     return h;
   };
 
   PAGES.view = t => {
-    const w = wById(t.id); if (!w) return head('Đã xoá');
+    const w = wById(t.id); if (!w) return head(tr('common.deleted'));
     const st = L.workoutStats(w), dur = L.durationOf(w);
-    let h = head(esc(w.name), fmtLong(w.date));
-    const meta = [[dur, 'phút'], [st.sets, 'hiệp'], [st.volume ? fmtKg(st.volume) : null, 'khối lượng'], [w.rpe, 'RPE'], [w.sleepH, 'giờ ngủ'], [w.avgHr, 'bpm TB'], [w.kcal, 'kcal']].filter(m => m[0] !== null && m[0] !== undefined && m[0] !== '');
-    h += `<div class="stats" style="grid-template-columns:repeat(${Math.min(4, meta.length || 1)},1fr);margin-bottom:12px">${meta.map(m => `<div class="stat"><div class="v num" style="font-size:20px">${esc(m[0])}</div><div class="k">${m[1]}</div></div>`).join('')}</div>`;
+    const ssMap = L.supersetLabels(w.items);
+    let h = head(esc(w.name), fmtLong(w.date), `<button class="btn sm pri" data-act="open" data-page="shareCard" data-id="${esc(w.id)}">${I.share} PNG</button>`);
+    const meta = [[dur, tr('history.min')], [st.sets, tr('history.sets')], [st.volume ? fmtKg(st.volume) : null, tr('history.volume')], [w.rpe, 'RPE'], [w.sleepH, tr('history.sleepH')], [w.avgHr, tr('history.avgBpm')], [w.kcal, 'kcal']].filter(m => m[0] !== null && m[0] !== undefined && m[0] !== '');
+    h += `<div class="stats" style="grid-template-columns:repeat(${Math.min(4, meta.length || 1)},1fr);margin-bottom:12px">${meta.map(m => `<div class="stat"><div class="v num" style="font-size:20px">${esc(m[0])}</div><div class="k">${esc(m[1])}</div></div>`).join('')}</div>`;
+    h += `<button class="btn pri wide" style="margin-bottom:12px" data-act="open" data-page="shareCard" data-id="${esc(w.id)}">${I.share} ${isEn() ? 'Share PR & Workout Card (1080×1350 PNG)' : 'Chia sẻ ảnh thành tích & PR (1080×1350 PNG)'}</button>`;
     if (w.notes) h += `<div class="card small">${esc(w.notes)}</div>`;
     const ses = w.hcSessionId && db.health && (db.health.sessions || []).find(x => x.id === w.hcSessionId);
     if (ses) h += watchSummary(ses);
     if (ses && ses.hr && ses.hr.length > 1) {
       const mx = L.maxHrFor(db), zm = L.zoneMinutes(ses.hr, mx), zt = zm.reduce((a, c) => a + c, 0) || 1;
-      h += `<div class="card"><div class="between"><b>Nhịp tim (đồng hồ)</b><span class="small muted">TB ${ses.avgHr || '—'} · max ${ses.maxHr || '—'} · ${ses.kcal || '—'} kcal</span></div>${Charts.hrZoneCurve(ses.hr, mx, L.HR_ZONES)}` +
-        L.HR_ZONES.map(([n, f], i) => `<div class="mbar" style="grid-template-columns:118px 1fr 44px"><span class="small"><i style="display:inline-block;width:9px;height:9px;border-radius:3px;background:${Charts.C.zones[i]};margin-right:6px"></i>${n} <span class="dim tiny">${Math.round(f * mx)}+</span></span><div class="track"><div class="fill" style="width:${zm[i] / zt * 100}%;background:${Charts.C.zones[i]}"></div></div><b class="num small" style="text-align:right">${Math.round(zm[i])}′</b></div>`).join('') +
-        `<p class="tiny dim" style="margin:6px 0 0">Vùng theo % nhịp tim tối đa ước tính ${mx} bpm${db.profile && db.profile.age ? '' : ' (nhập tuổi trong Hồ sơ để chính xác hơn)'}.</p></div>`;
+      h += `<div class="card"><div class="between"><b>${esc(tr('health.tab.hr'))}</b><span class="small muted">TB ${ses.avgHr || '—'} · max ${ses.maxHr || '—'} · ${ses.kcal || '—'} kcal</span></div>${Charts.hrZoneCurve(ses.hr, mx, L.HR_ZONES)}` +
+        L.HR_ZONES.map(([n, f], i) => `<div class="mbar" style="grid-template-columns:118px 1fr 44px"><span class="small"><i style="display:inline-block;width:9px;height:9px;border-radius:3px;background:${Charts.C.zones[i]};margin-right:6px"></i>${esc(isEn() ? tr('health.zone.' + i) : n)} <span class="dim tiny">${Math.round(f * mx)}+</span></span><div class="track"><div class="fill" style="width:${zm[i] / zt * 100}%;background:${Charts.C.zones[i]}"></div></div><b class="num small" style="text-align:right">${Math.round(zm[i])}′</b></div>`).join('') +
+        `<p class="tiny dim" style="margin:6px 0 0">${esc(tr('health.zoneMaxNote', { max: mx }))}</p></div>`;
     }
-    for (const it of w.items) {
+    const bw = L.recentBodyWeight(db, w.date);
+    w.items.forEach((it, idx) => {
       const done = it.sets.filter(L.isDone);
-      if (!done.length) continue;
+      if (!done.length) return;
       const ex = exMap()[it.exerciseId];
-      h += `<div class="card"><div class="row" style="margin-bottom:8px">${thumb(ex, 'thumb')}<div class="grow"><b>${esc(it.name)}</b>${it.note ? `<div class="small muted">${esc(it.note)}</div>` : ''}</div></div>`;
+      const lb = ssMap[idx];
+      h += `<div class="card"><div class="row" style="margin-bottom:8px">${thumb(ex, 'thumb')}<div class="grow"><b>${lb ? `<span class="ss-badge" style="margin-right:6px">${esc(lb.tag)}</span>` : ''}${esc(exTitle(it))}</b>${it.note ? `<div class="small muted">${esc(it.note)}</div>` : ''}</div></div>`;
       let n = 0;
-      h += done.map(s => `<div class="between small" style="padding:5px 0;border-top:1px solid var(--line)"><span class="dim" style="width:26px">${s.warmup ? 'K' : ++n}</span><span class="grow num">${esc(L.describeSet(s, it.type))}</span>${L.e1rm(s, it.type) ? `<span class="tiny dim">e1RM ${L.e1rm(s, it.type)}</span>` : ''}${s.pr && s.pr.length ? '<span class="badge pr" style="margin-left:6px">PR</span>' : ''}</div>`).join('');
+      h += done.map(s => {
+        const e1 = L.e1rm(s, it.type, it.type === 'bodyweight' ? bw : null);
+        return `<div class="between small" style="padding:5px 0;border-top:1px solid var(--line)"><span class="dim" style="width:26px">${s.warmup ? esc(tr('workout.warmShort')) : ++n}</span><span class="grow num">${esc(L.describeSet(s, it.type))}</span>${e1 ? `<span class="tiny dim">e1RM ${e1}</span>` : ''}${s.pr && s.pr.length ? '<span class="badge pr" style="margin-left:6px">PR</span>' : ''}</div>`;
+      }).join('');
       h += `</div>`;
-    }
-    h += `<div class="grid2"><button class="btn" data-act="editW" data-id="${w.id}">Sửa</button><button class="btn" data-act="repeat" data-id="${w.id}">Tập lại buổi này</button><button class="btn" data-act="copyW" data-id="${w.id}">Copy text</button><button class="btn danger" data-act="delW" data-id="${w.id}">Xoá</button></div>`;
+    });
+    h += `<div class="grid2"><button class="btn" data-act="editW" data-id="${esc(w.id)}">${esc(tr('common.edit'))}</button><button class="btn" data-act="repeat" data-id="${esc(w.id)}">${esc(tr('history.repeat'))}</button><button class="btn" data-act="copyW" data-id="${esc(w.id)}">${esc(tr('history.copyText'))}</button><button class="btn danger" data-act="delW" data-id="${esc(w.id)}">${esc(tr('common.delete'))}</button></div>`;
     return h;
   };
 
   PAGES.exercise = t => {
-    const e = exMap()[t.id]; if (!e) return head('Không tìm thấy');
-    let h = head(esc(e.name), esc(L.TYPES[e.type].label), `<button class="btn sm" data-act="open" data-page="exEdit" data-id="${e.id}">Sửa</button>`);
-    if (e.image) h += `<img class="ex-img" src="${esc(e.image)}" alt="Minh hoạ ${esc(e.name)}">`;
-    h += `<div class="row wrap" style="margin-bottom:10px">${(e.muscles || []).map((m, i) => `<span class="badge ${i === 0 ? 'acc' : ''}">${esc(m)}</span>`).join('')}</div>`;
+    const e = exMap()[t.id]; if (!e) return head(tr('common.notFound'));
+    const eq = CatalogPro && e.equipment && CatalogPro.EQUIPMENT[e.equipment];
+    const pat = CatalogPro && e.movementPattern && CatalogPro.MOVEMENT_PATTERNS[e.movementPattern];
+    let h = head(esc(exTitle(e)), esc(tr('type.' + e.type)), `<button class="btn sm" data-act="open" data-page="exEdit" data-id="${esc(e.id)}">${esc(tr('common.edit'))}</button>`);
+    if (e.image) h += `<img class="ex-img" src="${esc(e.image)}" alt="${esc(exTitle(e))}">`;
+    h += `<div class="row wrap" style="margin-bottom:10px;gap:6px">${(e.muscles || []).map((m, i) => `<span class="badge ${i === 0 ? 'acc' : ''}">${esc(mName(m))}</span>`).join('')}${eq ? `<span class="badge">${esc(isEn() ? eq.labelEn : eq.label)}</span>` : ''}${pat && !isEn() ? `<span class="badge">${esc(pat)}</span>` : ''}</div>`;
     if (e.focus) h += `<p class="small muted" style="margin:0 0 6px">${esc(e.focus)}</p>`;
     if (e.dosage) h += `<p class="small" style="margin:0 0 12px">🎯 ${esc(e.dosage)}</p>`;
+    if (e.type === 'weight' || e.type === 'unilateral') {
+      h += `<button class="btn sm" style="margin-bottom:12px" data-act="plates" data-ex="${esc(e.id)}">${I.disc} ${esc(tr('plate.title'))}</button>`;
+    }
+    if (BodyMap && e.type !== 'info' && e.type !== 'cardio') {
+      h += `<div class="card">${BodyMap.renderSVG({ exercise: e, mode: 'exercise', lang: curLang() })}</div>`;
+    }
     if (e.type !== 'info' && L.exerciseHistory(db, e.id).length) {
       h += `<div class="card">${exerciseProgress(e.id)}</div>`;
-      h += `<div class="section-t"><h2>Các buổi gần đây</h2></div><div class="card">` + L.exerciseHistory(db, e.id).slice(0, 8).map(({ workout, item }) => `<div style="padding:6px 0;border-bottom:1px solid var(--line)"><div class="between small"><b>${fmtDate(workout.date)}</b><span class="tiny dim">${esc(workout.name)}</span></div><div class="small muted num">${item.sets.filter(L.isDone).map(s => (s.warmup ? 'K ' : '') + shortSet(s, item.type)).join(' · ')}</div></div>`).join('') + `</div>`;
+      h += `<div class="section-t"><h2>${esc(tr('library.recentSessions'))}</h2></div><div class="card">` + L.exerciseHistory(db, e.id).slice(0, 8).map(({ workout, item }) => `<div style="padding:6px 0;border-bottom:1px solid var(--line)"><div class="between small"><b>${fmtDate(workout.date)}</b><span class="tiny dim">${esc(workout.name)}</span></div><div class="small muted num">${esc(item.sets.filter(L.isDone).map(s => (s.warmup ? tr('workout.warmShort') + ' ' : '') + shortSet(s, item.type)).join(' · '))}</div></div>`).join('') + `</div>`;
     }
     const g = e.guide || {};
     const keys = Object.keys(g).filter(k => (g[k] || []).length);
-    if (keys.length) h += `<div class="section-t"><h2>Hướng dẫn</h2></div><div class="card" style="padding:0 16px">` + keys.map(k => `<details class="acc"><summary>${esc(k)}</summary><ul>${g[k].map(x => `<li>${esc(x)}</li>`).join('')}</ul></details>`).join('') + `</div>`;
+    if (keys.length) h += `<div class="section-t"><h2>${esc(tr('library.guide'))}</h2></div><div class="card" style="padding:0 16px">` + keys.map(k => `<details class="acc"><summary>${esc(I18n ? I18n.guideKey(k) : k)}</summary><ul>${g[k].map(x => `<li>${esc(x)}</li>`).join('')}</ul></details>`).join('') + `</div>`;
+    if (CatalogPro && e.type !== 'info') {
+      const subs = CatalogPro.findSubstitutes(e, db.exercises).slice(0, 6);
+      if (subs.length) {
+        h += `<div class="section-t"><h2>${isEn() ? 'Equivalent Substitutes' : 'Bài tập thay thế tương đương'}</h2></div><div class="list">` +
+          subs.map(s => {
+            const sEq = CatalogPro.EQUIPMENT[s.equipment];
+            return `<button class="li" data-act="open" data-page="exercise" data-id="${esc(s.id)}">${thumb(s)}<div class="grow"><b class="ellipsis">${esc(exTitle(s))}</b><span class="small muted">${esc((s.muscles || []).map(mName).join(', '))}${sEq ? ` · ${esc(isEn() ? sEq.labelEn : sEq.label)}` : ''}</span></div><span class="chev">›</span></button>`;
+          }).join('') + `</div>`;
+      }
+    }
     return h;
   };
 
   PAGES.exEdit = t => {
     const e = t.id ? exMap()[t.id] : { name: '', type: 'weight', muscles: [], focus: '' };
-    if (!e) return head('Không tìm thấy');
+    if (!e) return head(tr('common.notFound'));
     const sel = t.draftMuscles || e.muscles || [];
-    let h = head(t.id ? 'Sửa bài tập' : 'Bài tập mới', '');
-    h += `<div class="card"><div class="field"><label class="f">Tên bài</label><input class="inp" id="exName" value="${esc(e.name)}"></div>
-      <div class="field"><label class="f">Kiểu ghi</label><select class="inp" id="exType">${Object.entries(L.TYPES).map(([k, v]) => `<option value="${k}" ${e.type === k ? 'selected' : ''}>${v.label} — ${v.fields.join(', ') || 'không ghi'}</option>`).join('')}</select></div>
-      <label class="f">Nhóm cơ (chọn nhóm chính trước)</label><div class="row wrap" style="margin-bottom:12px">${L.MUSCLES.concat(['Toàn thân', 'Cardio', 'Mobility']).map(m => { const i = sel.indexOf(m); return `<button class="chip ${i >= 0 ? 'on' : ''}" data-act="muscle" data-v="${esc(m)}">${i === 0 ? '★ ' : ''}${esc(m)}</button>`; }).join('')}</div>
-      <div class="field" style="margin:0"><label class="f">Ghi chú / cue</label><textarea class="inp" id="exFocus">${esc(e.focus || '')}</textarea></div></div>
-      <button class="btn pri wide" data-act="saveEx">Lưu</button>`;
-    if (t.id && e.custom) h += `<button class="btn ghost danger wide" style="margin-top:10px" data-act="delEx" data-id="${e.id}">Xoá bài này</button>`;
+    let h = head(t.id ? esc(tr('exEdit.editTitle')) : esc(tr('exEdit.newTitle')), '');
+    h += `<div class="card"><div class="field"><label class="f">${esc(tr('exEdit.name'))}</label><input class="inp" id="exName" value="${esc(e.name)}"></div>
+      <div class="field"><label class="f">${esc(tr('exEdit.type'))}</label><select class="inp" id="exType">${Object.entries(L.TYPES).map(([k, v]) => `<option value="${k}" ${e.type === k ? 'selected' : ''}>${esc(tr('type.' + k))} — ${v.fields.join(', ') || esc(tr('exEdit.noFields'))}</option>`).join('')}</select></div>
+      <label class="f">${esc(tr('exEdit.muscles'))}</label><div class="row wrap" style="margin-bottom:12px">${L.MUSCLES.concat(['Toàn thân', 'Cardio', 'Mobility']).map(m => { const i = sel.indexOf(m); return `<button class="chip ${i >= 0 ? 'on' : ''}" data-act="muscle" data-v="${esc(m)}">${i === 0 ? '★ ' : ''}${esc(mName(m))}</button>`; }).join('')}</div>
+      <div class="field" style="margin:0"><label class="f">${esc(tr('exEdit.focus'))}</label><textarea class="inp" id="exFocus">${esc(e.focus || '')}</textarea></div></div>
+      <button class="btn pri wide" data-act="saveEx">${esc(tr('common.save'))}</button>`;
+    if (t.id && e.custom) h += `<button class="btn ghost danger wide" style="margin-top:10px" data-act="delEx" data-id="${esc(e.id)}">${esc(tr('exEdit.deleteBtn'))}</button>`;
     return h;
   };
 
   PAGES.template = t => {
-    const tp = db.templates.find(x => x.id === t.id); if (!tp) return head('Không tìm thấy');
+    const tp = db.templates.find(x => x.id === t.id); if (!tp) return head(tr('common.notFound'));
     const E = exMap();
-    let h = head('Giáo án', esc(tp.name), `<button class="btn sm pri" data-act="start" data-tpl="${tp.id}">Bắt đầu</button>`);
-    h += `<div class="card"><div class="field"><label class="f">Tên</label><input class="inp" data-tf="name" value="${esc(tp.name)}"></div>
-      <label class="f">Ngày trong tuần (gợi ý ở tab Hôm nay)</label><div class="chips">${[1, 2, 3, 4, 5, 6, 0].map(d => `<button class="chip ${(tp.days || []).includes(d) ? 'on' : ''}" data-act="tday" data-v="${d}">${DOW[d]}</button>`).join('')}</div></div>`;
+    const ssMap = L.supersetLabels(tp.items);
+    let h = head(esc(tr('tpl.title')), esc(tp.name), `<button class="btn sm pri" data-act="start" data-tpl="${esc(tp.id)}">${esc(tr('today.start'))}</button>`);
+    h += `<div class="card"><div class="field"><label class="f">${esc(tr('tpl.name'))}</label><input class="inp" data-tf="name" value="${esc(tp.name)}"></div>
+      <label class="f">${esc(tr('tpl.daysLabel'))}</label><div class="chips">${[1, 2, 3, 4, 5, 6, 0].map(d => `<button class="chip ${(tp.days || []).includes(d) ? 'on' : ''}" data-act="tday" data-v="${d}">${dowS(d)}</button>`).join('')}</div></div>`;
     tp.items.forEach((it, i) => {
-      const e = E[it.exerciseId] || { name: it.exerciseId };
-      h += `<div class="card" style="padding:12px 14px"><div class="row" style="margin-bottom:8px"><b class="grow ellipsis">${i + 1}. ${esc(e.name)}</b><div class="ex-tools"><button data-act="tmove" data-i="${i}" data-d="-1" aria-label="Lên">${I.up}</button><button data-act="tmove" data-i="${i}" data-d="1" aria-label="Xuống">${I.down}</button><button data-act="trm" data-i="${i}" aria-label="Bỏ">${I.x}</button></div></div>
-        <div class="grid3" style="grid-template-columns:repeat(4,1fr);gap:8px">${[['sets', 'Hiệp'], ['repLow', 'Reps từ'], ['repHigh', 'đến'], ['rest', 'Nghỉ (s)']].map(([f, l]) => `<div><label class="f">${l}</label><input class="inp num" style="min-height:40px;text-align:center" inputmode="numeric" data-ti="${i}" data-tif="${f}" value="${esc(it[f] ?? '')}"></div>`).join('')}</div></div>`;
+      const e = E[it.exerciseId] || { id: it.exerciseId, name: it.exerciseId };
+      const lb = ssMap[i];
+      h += `<div class="card" style="padding:12px 14px;${lb ? 'border-left:3px solid var(--acc)' : ''}"><div class="row" style="margin-bottom:8px"><b class="grow ellipsis">${lb ? `<span class="ss-badge" style="margin-right:6px">${esc(lb.tag)}</span>` : `${i + 1}. `}${esc(exTitle(e))}</b><div class="ex-tools">
+        ${tp.items.length >= 2 ? `<button data-act="tsuperset" data-i="${i}" title="${esc(tr('superset.label'))}" style="${lb ? 'color:var(--acc)' : ''}">${I.link}</button>` : ''}
+        <button data-act="tswap" data-i="${i}" title="Swap">${I.swap}</button>
+        <button data-act="tmove" data-i="${i}" data-d="-1" aria-label="Up">${I.up}</button>
+        <button data-act="tmove" data-i="${i}" data-d="1" aria-label="Down">${I.down}</button>
+        <button data-act="trm" data-i="${i}" aria-label="${esc(tr('common.remove'))}">${I.x}</button></div></div>
+        <div class="grid3" style="grid-template-columns:repeat(4,1fr);gap:8px">${[['sets', tr('tpl.sets')], ['repLow', tr('tpl.repLow')], ['repHigh', tr('tpl.repHigh')], ['rest', tr('tpl.restSec')]].map(([f, l]) => `<div><label class="f">${esc(l)}</label><input class="inp num" style="min-height:40px;text-align:center" inputmode="numeric" data-ti="${i}" data-tif="${f}" value="${esc(it[f] ?? '')}"></div>`).join('')}</div></div>`;
     });
-    h += `<button class="btn wide" data-act="pick" data-mode="template" data-id="${tp.id}">+ Thêm bài</button><button class="btn ghost danger wide" style="margin-top:10px" data-act="delTpl" data-id="${tp.id}">Xoá giáo án</button>`;
+    h += `<button class="btn wide" data-act="pick" data-mode="template" data-id="${esc(tp.id)}">${esc(tr('tpl.addEx'))}</button><button class="btn ghost danger wide" style="margin-top:10px" data-act="delTpl" data-id="${esc(tp.id)}">${esc(tr('tpl.deleteBtn'))}</button>`;
     return h;
   };
 
   PAGES.picker = t => {
-    let h = head('Chọn bài tập', t.mode === 'workout' ? 'Thêm vào buổi đang tập' : 'Thêm vào giáo án');
-    h += `<input class="inp" id="pickQ" type="search" placeholder="Tìm hoặc gõ tên bài mới…" value="${esc(ui.pickQ)}" style="margin-bottom:12px"><div class="list" id="pickList">${pickList()}</div>`;
+    let h = head(esc(tr('picker.title')), t.mode === 'workout' ? esc(tr('picker.subWorkout')) : esc(tr('picker.subTemplate')));
+    h += `<input class="inp" id="pickQ" type="search" placeholder="${esc(tr('picker.searchPh'))}" value="${esc(ui.pickQ)}" style="margin-bottom:10px">`;
+    h += eqChipsHTML(ui.pickEq || 'all', 'pickEq');
+    h += `<div class="list" id="pickList">${pickList()}</div>`;
     return h;
   };
   function pickList() {
-    const q = ui.pickQ.trim().toLowerCase();
-    const list = db.exercises.filter(e => e.type !== 'info' && (!q || (e.name + ' ' + (e.muscles || []).join(' ')).toLowerCase().includes(q)));
-    let h = list.map(e => `<button class="li" data-act="pickEx" data-id="${e.id}">${thumb(e)}<div class="grow"><b class="ellipsis">${esc(e.name)}</b><span class="small muted">${esc((e.muscles || []).join(', '))}</span></div><span class="chev">＋</span></button>`).join('');
-    if (q && !db.exercises.some(e => e.name.toLowerCase() === q)) h += `<button class="li" data-act="pickNew"><div class="ph" style="color:var(--acc)">+</div><div class="grow"><b>Tạo bài “${esc(ui.pickQ.trim())}”</b><span class="small muted">Kiểu tạ, sửa sau trong thư viện</span></div></button>`;
-    return h || '<div class="empty">Gõ tên để tạo bài mới.</div>';
+    const q = ui.pickQ.trim();
+    const list = filterExercises(q, ui.pickEq, false);
+    let h = list.map(e => `<button class="li" data-act="pickEx" data-id="${esc(e.id)}">${thumb(e)}<div class="grow"><b class="ellipsis">${esc(exTitle(e))}</b><span class="small muted">${esc((e.muscles || []).map(mName).join(', '))}</span></div><span class="chev">＋</span></button>`).join('');
+    if (q && !db.exercises.some(e => e.name.toLowerCase() === q.toLowerCase())) h += `<button class="li" data-act="pickNew"><div class="ph" style="color:var(--acc)">+</div><div class="grow"><b>${esc(tr('picker.createNew', { name: q }))}</b><span class="small muted">${esc(tr('picker.createSub'))}</span></div></button>`;
+    return h || `<div class="empty">${esc(tr('picker.emptyHint'))}</div>`;
   }
 
   PAGES.settings = () => {
     const s = db.settings;
     const fin = L.finished(db).length;
-    let h = head('Cài đặt & dữ liệu', `${fin} buổi · ${db.exercises.length} bài`);
-    h += `<div class="section-t"><h2>Xuất / sao lưu</h2></div><div class="card"><p class="small muted" style="margin-top:0">Lần sao lưu gần nhất: <b style="color:var(--tx)">${s.lastBackupAt ? new Date(s.lastBackupAt).toLocaleString('vi-VN') : 'chưa có'}</b></p>
-      <div class="grid2"><button class="btn" data-act="backup">Sao lưu JSON</button><button class="btn" data-act="csv">CSV từng hiệp</button><button class="btn" data-act="csvDaily">CSV theo ngày</button>${navigator.canShare ? `<button class="btn" data-act="shareBackup">Gửi backup (Drive, Zalo…)</button>` : ''}<button class="btn" data-act="copySummary">Copy log 4 tuần cho AI</button></div>
-      <p class="tiny muted" style="margin-bottom:0">CSV: mỗi hiệp một dòng (ngày, bài, kg, reps, RIR, e1RM, khối lượng…), mở được bằng Excel/Sheets/pandas. JSON: bản sao đầy đủ để khôi phục.</p></div>`;
-    h += `<div class="section-t"><h2>Nhập dữ liệu</h2></div><div class="card"><button class="btn wide" data-act="import">Nhập file backup…</button><p class="tiny muted" style="margin-bottom:0">Nhận file backup của app này (thay toàn bộ dữ liệu) hoặc <b>FitnessCoach_v4_backup_*.json</b> từ file HTML cũ (gộp thêm, không trùng lặp).</p>
-      <button class="btn ghost wide" style="margin-top:8px" data-act="restoreSnap">Khôi phục bản tự lưu đầu ngày</button></div>`;
-    h += `<div class="section-t"><h2>Bộ nhớ</h2></div><div class="card small"><div class="between"><span>Lưu bền (không bị hệ thống tự xoá)</span><b style="color:${persisted ? 'var(--ok)' : 'var(--pr)'}">${persisted ? 'Đã bật' : persisted === false ? 'Chưa — hãy cài app ra màn hình chính' : 'Không rõ'}</b></div><div class="between" style="margin-top:6px"><span>Dung lượng dùng</span><b id="usage">…</b></div></div>`;
-    h += `<div class="section-t"><h2>Khi tập</h2></div><div class="card" style="padding:4px 16px">
-      <div class="switch"><span>Bước tăng tạ gợi ý</span><select class="inp" style="width:auto;min-height:38px" data-setting="kgStep">${[0.5, 1, 2, 2.5, 5].map(v => `<option ${s.kgStep === v ? 'selected' : ''} value="${v}">${v} kg</option>`).join('')}</select></div>
-      <div class="switch"><span>Mục tiêu bước/ngày</span><select class="inp" style="width:auto;min-height:38px" data-setting="stepGoal">${[5000, 6000, 7000, 8000, 10000, 12000].map(v => `<option ${(s.stepGoal || 8000) === v ? 'selected' : ''} value="${v}">${v.toLocaleString('vi-VN')}</option>`).join('')}</select></div>
-      <div class="switch" style="display:block;padding:10px 0"><span>Tạ đơn đang có (kg, cách nhau dấu phẩy)</span><input class="inp num" style="margin-top:6px" inputmode="decimal" data-dumbbells placeholder="VD: 2, 4, 6, 8, 10, 12.5" value="${esc((s.dumbbells || []).join(', '))}"><span class="tiny muted">Gợi ý tăng tạ sẽ nhảy đúng quả bạn có.</span></div>
-      <label class="switch"><span>Thông báo hết giờ nghỉ (rung cả đồng hồ)</span><input type="checkbox" data-setting="restNotify" ${s.restNotify ? 'checked' : ''}></label>
-      <label class="switch"><span>Tự bật đồng hồ nghỉ khi tick hiệp</span><input type="checkbox" data-setting="autoRest" ${s.autoRest ? 'checked' : ''}></label>
-      <label class="switch"><span>Âm báo hết giờ nghỉ</span><input type="checkbox" data-setting="sound" ${s.sound ? 'checked' : ''}></label>
-      <label class="switch"><span>Rung khi hết giờ nghỉ</span><input type="checkbox" data-setting="vibrate" ${s.vibrate ? 'checked' : ''}></label></div>`;
-    h += `<div class="section-t"><h2>Tài khoản Xiaomi (Mi Fitness)</h2></div><div class="card small">`;
+    const curTheme = s.theme || 'dark';
+    const lang = curLang();
+    let h = head(esc(tr('settings.title')), esc(tr('settings.sub', { w: fin, ex: db.exercises.length })));
+
+    // 1. Appearance (dark / oled / light) & Language (vi / en)
+    h += `<div class="section-t"><h2>${esc(tr('settings.appearance'))}</h2></div><div class="card">
+      <label class="f">${esc(tr('settings.theme'))}</label>
+      <div class="chips" style="margin-bottom:12px">
+        ${[['dark', tr('theme.dark')], ['oled', tr('theme.oled')], ['light', tr('theme.light')]].map(([k, l]) => `<button class="chip ${curTheme === k ? 'on' : ''}" data-act="setTheme" data-v="${k}">${esc(l)}</button>`).join('')}
+      </div>
+      <label class="f">${esc(tr('settings.language'))}</label>
+      <div class="chips">
+        ${[['vi', tr('lang.vi')], ['en', tr('lang.en')]].map(([k, l]) => `<button class="chip ${lang === k ? 'on' : ''}" data-act="setLang" data-v="${k}">${esc(l)}</button>`).join('')}
+      </div>
+    </div>`;
+
+    // 2. Export & Backup
+    h += `<div class="section-t"><h2>${esc(tr('settings.exportTitle'))}</h2></div><div class="card"><p class="small muted" style="margin-top:0">${esc(tr('settings.lastBackup'))} <b style="color:var(--tx)">${s.lastBackupAt ? new Date(s.lastBackupAt).toLocaleString(loc()) : esc(tr('common.none'))}</b></p>
+      <div class="grid2"><button class="btn" data-act="backup">${esc(tr('settings.backupJson'))}</button><button class="btn" data-act="csv">${esc(tr('settings.csvSets'))}</button><button class="btn" data-act="csvDaily">${esc(tr('settings.csvDaily'))}</button>${navigator.canShare ? `<button class="btn" data-act="shareBackup">${esc(tr('settings.shareBackup'))}</button>` : ''}<button class="btn" data-act="copySummary">${esc(tr('settings.copyAi'))}</button></div>
+      <p class="tiny muted" style="margin-bottom:0">${esc(tr('settings.exportNote'))}</p></div>`;
+
+    // 3. Import (JSON + Strong/Hevy/FitNotes CSV + Garmin/Apple Health CSV)
+    h += `<div class="section-t"><h2>${esc(tr('settings.importTitle'))}</h2></div><div class="card">
+      <button class="btn wide" data-act="import">${esc(tr('settings.importBackup'))}</button>
+      <button class="btn wide" style="margin-top:8px" data-act="open" data-page="csvImport">${esc(tr('settings.importCsv'))}</button>
+      <button class="btn wide" style="margin-top:8px" data-act="importHealthCsv">${isEn() ? 'Import Health CSV (Garmin / Apple Health)…' : 'Nhập CSV sức khoẻ (Garmin / Apple Health)…'}</button>
+      <p class="tiny muted" style="margin:8px 0 0">${esc(tr('settings.importNote'))}</p>
+      <button class="btn ghost wide" style="margin-top:8px" data-act="restoreSnap">${esc(tr('settings.restoreSnap'))}</button></div>`;
+
+    // 4. Storage & InstallGuide
+    h += `<div class="section-t"><h2>${esc(tr('settings.storageTitle'))}</h2></div><div class="card small"><div class="between"><span>${esc(tr('settings.persistLabel'))}</span><b style="color:${persisted ? 'var(--ok)' : 'var(--pr)'}">${esc(persisted ? tr('settings.persistOn') : persisted === false ? tr('settings.persistOff') : tr('settings.persistUnknown'))}</b></div><div class="between" style="margin-top:6px"><span>${esc(tr('settings.usage'))}</span><b id="usage">…</b></div>${!(window.HealthSync && HealthSync.isNative()) ? `<button class="btn sm wide" style="margin-top:10px" data-act="installGuide">${isEn() ? 'Install Guide (iPhone / iPad / Android APK)' : 'Hướng dẫn cài app (iPhone / iPad / Android APK)'}</button>` : ''}</div>`;
+
+    // 5. Workout Preferences
+    h += `<div class="section-t"><h2>${esc(tr('settings.workoutTitle'))}</h2></div><div class="card" style="padding:4px 16px">
+      <div class="switch"><span>${esc(tr('settings.kgStep'))}</span><select class="inp" style="width:auto;min-height:38px" data-setting="kgStep">${[0.5, 1, 2, 2.5, 5].map(v => `<option ${s.kgStep === v ? 'selected' : ''} value="${v}">${v} kg</option>`).join('')}</select></div>
+      <div class="switch"><span>${esc(tr('settings.stepGoal'))}</span><select class="inp" style="width:auto;min-height:38px" data-setting="stepGoal">${[5000, 6000, 7000, 8000, 10000, 12000].map(v => `<option ${(s.stepGoal || 8000) === v ? 'selected' : ''} value="${v}">${v.toLocaleString(loc())}</option>`).join('')}</select></div>
+      <div class="switch" style="display:block;padding:10px 0"><span>${esc(tr('settings.dumbbells'))}</span><input class="inp num" style="margin-top:6px" inputmode="decimal" data-dumbbells placeholder="VD: 2, 4, 6, 8, 10, 12.5" value="${esc((s.dumbbells || []).join(', '))}"><span class="tiny muted">${esc(tr('settings.dumbbellsHint'))}</span></div>
+      <label class="switch"><span>${esc(tr('settings.restNotify'))}</span><input type="checkbox" data-setting="restNotify" ${s.restNotify ? 'checked' : ''}></label>
+      <label class="switch"><span>${esc(tr('settings.autoRest'))}</span><input type="checkbox" data-setting="autoRest" ${s.autoRest ? 'checked' : ''}></label>
+      <label class="switch"><span>${esc(tr('settings.sound'))}</span><input type="checkbox" data-setting="sound" ${s.sound ? 'checked' : ''}></label>
+      <label class="switch"><span>${esc(tr('settings.vibrate'))}</span><input type="checkbox" data-setting="vibrate" ${s.vibrate ? 'checked' : ''}></label></div>`;
+
+    // 6. Xiaomi Mi Fitness Cloud
+    h += `<div class="section-t"><h2>${esc(tr('settings.miTitle'))}</h2></div><div class="card small">`;
     if (window.HealthSync && HealthSync.isNative()) {
       if (miSession) {
         const ml = db.health && db.health.miLast;
-        h += `<div class="between"><span>Trạng thái</span><b style="color:var(--ok)">Đã đăng nhập · ${esc(miSession.region)}</b></div>
-          <div class="between" style="margin-top:6px"><span>Đồng bộ cuối</span><b>${ml ? new Date(ml.at).toLocaleString('vi-VN') : '—'}</b></div>
+        h += `<div class="between"><span>${esc(tr('settings.status'))}</span><b style="color:var(--ok)">${esc(tr('settings.miLoggedIn', { region: miSession.region }))}</b></div>
+          <div class="between" style="margin-top:6px"><span>${esc(tr('settings.lastSync'))}</span><b>${ml ? new Date(ml.at).toLocaleString(loc()) : '—'}</b></div>
           ${ml ? `<div class="between" style="margin-top:6px"><span>Lần cuối nhận</span><b>${ml.nights} đêm · ${ml.sessions} buổi · ${ml.hr} mẫu HR</b></div>` : ''}
-          ${ui.miErrors ? `<p class="tiny" style="color:var(--pr)">Lỗi: ${esc(Object.entries(ui.miErrors).map(([k, v]) => k + ': ' + v).join('; '))}</p>` : ''}
-          <div class="grid2" style="margin-top:12px"><button class="btn pri" data-act="miSyncNow" ${ui.miBusy ? 'disabled' : ''}>${ui.miBusy ? '<span class="spinner"></span>' : 'Đồng bộ ngay'}</button><button class="btn danger" data-act="miLogout">Đăng xuất</button></div>`;
+          ${ui.miErrors ? `<p class="tiny" style="color:var(--pr)">${esc(tr('common.error'))}: ${esc(Object.entries(ui.miErrors).map(([k, v]) => k + ': ' + v).join('; '))}</p>` : ''}
+          <div class="grid2" style="margin-top:12px"><button class="btn pri" data-act="miSyncNow" ${ui.miBusy ? 'disabled' : ''}>${ui.miBusy ? '<span class="spinner"></span>' : esc(tr('health.syncNow'))}</button><button class="btn danger" data-act="miLogout">${esc(tr('settings.miLogout'))}</button></div>`;
       } else {
-        h += `<p style="margin-top:0">Lấy dữ liệu đầy đủ thẳng từ tài khoản Xiaomi: <b>điểm giấc ngủ, nhịp tim nghỉ, nhịp tim cả ngày, buổi tập đồng hồ (vùng tim, hiệu quả tập, tải)</b> — đủ hơn Health Connect.</p>
-          <div class="grid2"><button class="btn pri" data-act="miLogin">Đăng nhập bằng QR</button><button class="btn" data-act="miImport">Nhập phiên (.json)</button></div>`;
+        h += `<p style="margin-top:0">Lấy dữ liệu đầy đủ thẳng từ tài khoản Xiaomi: <b>điểm giấc ngủ, nhịp tim nghỉ, nhịp tim cả ngày, SpO2, buổi tập đồng hồ (vùng tim, hiệu quả tập, tải)</b> — đủ hơn Health Connect.</p>
+          <div class="grid2"><button class="btn pri" data-act="miLogin">${esc(tr('settings.miLoginQr'))}</button><button class="btn" data-act="miImport">${esc(tr('settings.miImportSession'))}</button></div>`;
       }
-      h += `<p class="tiny muted" style="margin-bottom:0">Đăng nhập không cần mật khẩu: bạn tự xác nhận bằng Máy quét Xiaomi. Phiên chỉ lưu trên máy này (không nằm trong file sao lưu), tự gia hạn. Thu hồi trong mục thiết bị đã đăng nhập của tài khoản Xiaomi.</p>`;
-    } else h += `<p style="margin:0" class="muted">Chỉ có trong bản Android.</p>`;
+      h += `<p class="tiny muted" style="margin-bottom:0">Đăng nhập không cần mật khẩu: bạn tự xác nhận bằng Máy quét Xiaomi. Phiên chỉ lưu trên máy này (không nằm trong file sao lưu), tự gia hạn.</p>`;
+    } else h += `<p style="margin:0" class="muted">${esc(tr('settings.androidOnly'))}</p>`;
     h += `</div>`;
-    h += `<div class="section-t"><h2>Đồng hồ · Health Connect</h2></div><div class="card small">`;
+
+    // 7. Health Connect
+    h += `<div class="section-t"><h2>${esc(tr('settings.hcTitle'))}</h2></div><div class="card small">`;
     if (window.HealthSync && HealthSync.isNative()) {
       const H = db.health || {};
       const nights = Object.values(H.days || {}).filter(d => d.sleep).length;
-      h += `<div class="between"><span>Trạng thái</span><b style="color:${db.settings.hcConnected ? 'var(--ok)' : 'var(--pr)'}">${db.settings.hcConnected ? 'Đã kết nối' : 'Chưa kết nối'}</b></div>
-        <div class="between" style="margin-top:6px"><span>Lần đồng bộ cuối</span><b>${H.lastSync ? new Date(H.lastSync).toLocaleString('vi-VN') : '—'}</b></div>
+      h += `<div class="between"><span>${esc(tr('settings.status'))}</span><b style="color:${db.settings.hcConnected ? 'var(--ok)' : 'var(--pr)'}">${esc(db.settings.hcConnected ? tr('settings.connected') : tr('settings.notConnected'))}</b></div>
+        <div class="between" style="margin-top:6px"><span>${esc(tr('settings.lastSync'))}</span><b>${H.lastSync ? new Date(H.lastSync).toLocaleString(loc()) : '—'}</b></div>
         <div class="between" style="margin-top:6px"><span>Đã có</span><b>${nights} đêm ngủ · ${(H.sessions || []).length} buổi từ đồng hồ</b></div>
-        ${H.lastResult ? `<div class="between" style="margin-top:6px"><span>Giấc ngủ mới nhất</span><b>${H.lastResult.latestSleepEnd ? new Date(H.lastResult.latestSleepEnd).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }) : '—'}</b></div>` : ''}
+        ${H.lastResult ? `<div class="between" style="margin-top:6px"><span>Giấc ngủ mới nhất</span><b>${H.lastResult.latestSleepEnd ? new Date(H.lastResult.latestSleepEnd).toLocaleString(loc(), { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }) : '—'}</b></div>` : ''}
         ${ui.hcErrors ? `<p class="tiny" style="color:var(--pr)">Lỗi đọc: ${esc(Object.entries(ui.hcErrors).map(([k, v]) => k + ': ' + v).join('; '))}</p>` : ''}
-        <div class="grid2" style="margin-top:12px"><button class="btn ${db.settings.hcConnected ? '' : 'pri'}" data-act="hcConnect">${db.settings.hcConnected ? 'Cấp lại quyền' : 'Kết nối'}</button><button class="btn" data-act="hcSync" ${ui.hcBusy ? 'disabled' : ''}>${ui.hcBusy ? '<span class="spinner"></span>' : 'Đồng bộ ngay'}</button></div>
-        <button class="btn ghost wide" style="margin-top:8px" data-act="hcSettings">Mở cài đặt Health Connect</button>
-        <p class="tiny muted" style="margin-bottom:0">Đọc: giấc ngủ, nhịp tim, nhịp tim nghỉ, HRV, bước chân, calo, cân nặng, buổi tập (Mi Fitness ghi vào Health Connect). App tự đồng bộ khi mở, tối đa mỗi giờ một lần. Chỉ đọc, không ghi.</p>`;
+        <div class="grid2" style="margin-top:12px"><button class="btn ${db.settings.hcConnected ? '' : 'pri'}" data-act="hcConnect">${esc(db.settings.hcConnected ? tr('settings.regrant') : tr('settings.connect'))}</button><button class="btn" data-act="hcSync" ${ui.hcBusy ? 'disabled' : ''}>${ui.hcBusy ? '<span class="spinner"></span>' : esc(tr('health.syncNow'))}</button></div>
+        <button class="btn ghost wide" style="margin-top:8px" data-act="hcSettings">${esc(tr('settings.openHc'))}</button>
+        <p class="tiny muted" style="margin-bottom:0">Đọc: giấc ngủ, nhịp tim, nhịp tim nghỉ, HRV, bước chân, calo, cân nặng, buổi tập. Chỉ đọc, không ghi.</p>`;
     } else {
-      h += `<p style="margin-top:0">Bản web không đọc được Health Connect. Cài <b>bản Android</b> để app tự lấy giấc ngủ, nhịp tim, calo, bước chân, cân nặng và buổi tập từ Xiaomi Watch (qua Mi Fitness → Health Connect).</p>
-        <a class="btn pri wide" href="https://github.com/cuongphamISB/gym-log/releases/latest/download/GymLog.apk" style="text-decoration:none">Tải APK</a>
+      h += `<p style="margin-top:0">Bản web không đọc được Health Connect. Cài <b>bản Android</b> để app tự lấy giấc ngủ, nhịp tim, calo, bước chân, cân nặng và buổi tập từ đồng hồ.</p>
+        <a class="btn pri wide" href="https://github.com/cuongphamISB/gym-log/releases/latest/download/GymLog.apk" style="text-decoration:none">${esc(tr('settings.downloadApk'))}</a>
         <p class="tiny muted" style="margin-bottom:0">Dữ liệu bản web và bản APK tách riêng: sao lưu JSON ở đây rồi nhập vào bản APK.</p>`;
     }
-    h += `</div><div class="section-t"><h2>Hồ sơ & dinh dưỡng</h2></div><button class="card" style="display:flex;width:100%;text-align:left;align-items:center" data-act="open" data-page="profile"><span class="grow small">${db.profile && db.profile.heightCm ? `${db.profile.heightCm} cm · ${db.profile.age} tuổi · mục tiêu ${L.GOALS[(db.nutrition || {}).goal || 'maintain'].label}` : 'Chưa nhập chiều cao/tuổi'}</span><span class="dim">›</span></button>`;
-    h += `<p class="tiny dim" style="text-align:center;margin-top:20px">Gym Log v${VERSION} · dữ liệu chỉ nằm trên máy này</p>`;
+    const goalKey = (db.nutrition || {}).goal || 'maintain';
+    const goalTxt = I18n ? I18n.goalLabel(goalKey) : L.GOALS[goalKey].label;
+    h += `</div><div class="section-t"><h2>${esc(tr('profile.title'))}</h2></div><button class="card" style="display:flex;width:100%;text-align:left;align-items:center" data-act="open" data-page="profile"><span class="grow small">${db.profile && db.profile.heightCm ? esc(tr('profile.summaryShort', { h: db.profile.heightCm, age: db.profile.age || '?', goal: goalTxt })) : esc(tr('profile.summaryEmpty'))}</span><span class="dim">›</span></button>`;
+    h += `<p class="tiny dim" style="text-align:center;margin-top:20px">${esc(tr('app.footer', { v: VERSION }))}</p>`;
     setTimeout(async () => { const e = await Store.estimate(); const el = $('#usage'); if (el && e) el.textContent = (e.usage / 1048576).toFixed(1) + ' MB'; }, 0);
     return h;
   };
 
   // watch workout figures (Mi cloud): effect, load, recovery, zones when there is no HR curve
   function watchSummary(ses) {
-    const bits = [ses.trainEffect != null && ['Hiệu quả aerobic', ses.trainEffect], ses.anaerobicEffect != null && ['Hiệu quả anaerobic', ses.anaerobicEffect], ses.trainLoad != null && ['Tải luyện tập', ses.trainLoad], ses.recoverH != null && ['Hồi phục', ses.recoverH + ' giờ']].filter(Boolean);
+    const bits = [ses.trainEffect != null && [tr('health.aerobicEffect'), ses.trainEffect], ses.anaerobicEffect != null && [tr('health.anaerobicEffect'), ses.anaerobicEffect], ses.trainLoad != null && [tr('health.trainLoad'), ses.trainLoad], ses.recoverH != null && [tr('today.recovery'), tr('health.recoveryHours', { h: ses.recoverH })]].filter(Boolean);
     let h = '';
-    if (bits.length) h += `<div class="card"><div class="between" style="margin-bottom:8px"><b>Đồng hồ ghi nhận</b><span class="small muted">TB ${ses.avgHr || '—'} · max ${ses.maxHr || '—'} · ${ses.kcal || '—'} kcal</span></div><div class="grid2">${bits.map(([k, v]) => `<div><div class="tiny muted">${k}</div><b class="num">${v}</b></div>`).join('')}</div></div>`;
+    if (bits.length) h += `<div class="card"><div class="between" style="margin-bottom:8px"><b>${esc(tr('health.watchRecorded'))}</b><span class="small muted">TB ${ses.avgHr || '—'} · max ${ses.maxHr || '—'} · ${ses.kcal || '—'} kcal</span></div><div class="grid2">${bits.map(([k, v]) => `<div><div class="tiny muted">${esc(k)}</div><b class="num">${esc(v)}</b></div>`).join('')}</div></div>`;
     if (ses.zonesMin && !(ses.hr && ses.hr.length > 1)) {
-      const zt = ses.zonesMin.reduce((a, c) => a + c, 0) || 1, mx = L.maxHrFor(db);
-      h += `<div class="card"><b>Thời gian theo vùng nhịp tim</b>` + L.HR_ZONES.map(([n], i) => `<div class="mbar" style="grid-template-columns:110px 1fr 44px"><span class="small"><i style="display:inline-block;width:9px;height:9px;border-radius:3px;background:${Charts.C.zones[i]};margin-right:6px"></i>${n}</span><div class="track"><div class="fill" style="width:${ses.zonesMin[i] / zt * 100}%;background:${Charts.C.zones[i]}"></div></div><b class="num small" style="text-align:right">${Math.round(ses.zonesMin[i])}′</b></div>`).join('') + `</div>`;
+      const zt = ses.zonesMin.reduce((a, c) => a + c, 0) || 1;
+      h += `<div class="card"><b>${esc(tr('health.zoneTimeTitle'))}</b>` + L.HR_ZONES.map(([n], i) => `<div class="mbar" style="grid-template-columns:110px 1fr 44px"><span class="small"><i style="display:inline-block;width:9px;height:9px;border-radius:3px;background:${Charts.C.zones[i]};margin-right:6px"></i>${esc(isEn() ? tr('health.zone.' + i) : n)}</span><div class="track"><div class="fill" style="width:${ses.zonesMin[i] / zt * 100}%;background:${Charts.C.zones[i]}"></div></div><b class="num small" style="text-align:right">${Math.round(ses.zonesMin[i])}′</b></div>`).join('') + `</div>`;
     }
     return h;
   }
 
-  // ---------- health detail (sleep / heart rate / activity × day / week / month) ----------
-  const durTxt = m => m >= 60 ? `${Math.floor(m / 60)}<small> giờ </small>${Math.round(m % 60)}<small> phút</small>` : `${Math.round(m)}<small> phút</small>`;
+  // ---------- health detail (sleep / heart rate / activity × day / week / month — SpO2 ON, Stress OFF) ----------
+  const durTxt = m => isEn()
+    ? (m >= 60 ? `${Math.floor(m / 60)}<small>h </small>${Math.round(m % 60)}<small>m</small>` : `${Math.round(m)}<small>m</small>`)
+    : (m >= 60 ? `${Math.floor(m / 60)}<small> giờ </small>${Math.round(m % 60)}<small> phút</small>` : `${Math.round(m)}<small> phút</small>`);
   function healthRange(range, anchor) {
     if (range === 'day') return [anchor];
     if (range === 'week') { const s = L.weekStart(anchor); return [...Array(7)].map((_, i) => L.addDays(s, i)); }
@@ -667,17 +1162,17 @@
   function rangeLabel(range, dates) {
     if (range === 'day') return fmtLong(dates[0]);
     if (range === 'week') return `${fmtDate(dates[0])} – ${fmtDate(dates[6])}`;
-    const d = L.parseDate(dates[0]); return `Tháng ${d.getMonth() + 1}/${d.getFullYear()}`;
+    const d = L.parseDate(dates[0]); return tr('date.monthYear', { m: d.getMonth() + 1, y: d.getFullYear() });
   }
-  const dayLabel = (range, d, i) => range === 'week' ? DOW[L.parseDate(d).getDay()] : String(L.parseDate(d).getDate());
+  const dayLabel = (range, d) => range === 'week' ? dowS(L.parseDate(d).getDay()) : String(L.parseDate(d).getDate());
   function bigStat(value, sub) { return `<div style="margin:6px 2px 10px"><div style="font-size:30px;font-weight:850;letter-spacing:-.8px" class="num">${value}</div>${sub ? `<div class="small muted">${sub}</div>` : ''}</div>`; }
-  function legend(items) { return `<div class="row wrap" style="gap:12px;margin-top:6px">${items.map(([c, l]) => `<span class="tiny muted"><i style="display:inline-block;width:9px;height:9px;border-radius:3px;background:${c};margin-right:5px"></i>${l}</span>`).join('')}</div>`; }
+  function legend(items) { return `<div class="row wrap" style="gap:12px;margin-top:6px">${items.map(([c, l]) => `<span class="tiny muted"><i style="display:inline-block;width:9px;height:9px;border-radius:3px;background:${c};margin-right:5px"></i>${esc(l)}</span>`).join('')}</div>`; }
 
-  const syncedTxt = () => { const H = db.health || {}; const t = [H.lastSync, H.miSync].filter(Boolean).sort().pop(); return t ? 'Đồng bộ ' + new Date(t).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }) : 'Dữ liệu đồng hồ'; };
-  PAGES.health = t => head('Sức khoẻ', syncedTxt()) + healthBody(t.id || 'sleep');
+  const syncedTxt = () => { const H = db.health || {}; const t = [H.lastSync, H.miSync].filter(Boolean).sort().pop(); return t ? tr('health.syncedAt', { time: new Date(t).toLocaleString(loc(), { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }) }) : tr('health.watchData'); };
+  PAGES.health = t => head(esc(tr('health.title')), esc(syncedTxt())) + healthBody(t.id || 'sleep');
   function vHealth() {
     const native = window.HealthSync && HealthSync.isNative() && db.settings.hcConnected;
-    return `<div class="topbar"><div><div class="eyebrow">${esc(syncedTxt())}</div><h1>Sức khoẻ</h1></div><div class="row" style="gap:8px">${native ? `<button class="iconbtn" data-act="hcSync" aria-label="Đồng bộ ngay" ${ui.hcBusy ? 'disabled' : ''}>${ui.hcBusy ? '<span class="spinner"></span>' : I.sync}</button>` : ''}<button class="iconbtn" data-act="open" data-page="settings" aria-label="Cài đặt">${I.gear}</button></div></div>` + healthBody(ui.hMetric || 'sleep');
+    return `<div class="topbar"><div><div class="eyebrow">${esc(syncedTxt())}</div><h1>${esc(tr('health.title'))}</h1></div><div class="row" style="gap:8px">${native ? `<button class="iconbtn" data-act="hcSync" aria-label="${esc(tr('health.syncNow'))}" ${ui.hcBusy ? 'disabled' : ''}>${ui.hcBusy ? '<span class="spinner"></span>' : I.sync}</button>` : ''}<button class="iconbtn" data-act="open" data-page="settings" aria-label="${esc(tr('nav.settings'))}">${I.gear}</button></div></div>` + healthBody(ui.hMetric || 'sleep');
   }
   function healthBody(metric) {
     const range = ui.hRange || 'day', anchor = ui.hDate || L.localDate();
@@ -685,57 +1180,61 @@
     const dates = healthRange(range, anchor);
     const today = L.localDate();
     let h = '';
-    h += `<div class="seg">${[['sleep', 'Ngủ'], ['hr', 'Nhịp tim'], ['activity', 'Hoạt động']].map(([k, l]) => `<button class="${metric === k ? 'on' : ''}" data-act="hMetric" data-v="${k}">${l}</button>`).join('')}</div>`;
-    h += `<div class="row" style="margin-bottom:12px;gap:8px"><div class="chips" style="flex:1">${[['day', 'Ngày'], ['week', 'Tuần'], ['month', 'Tháng']].map(([k, l]) => `<button class="chip ${range === k ? 'on' : ''}" data-act="hRange" data-v="${k}">${l}</button>`).join('')}</div></div>`;
+    h += `<div class="seg">${[['sleep', tr('health.tab.sleep')], ['hr', tr('health.tab.hr')], ['activity', tr('health.tab.activity')]].map(([k, l]) => `<button class="${metric === k ? 'on' : ''}" data-act="hMetric" data-v="${k}">${esc(l)}</button>`).join('')}</div>`;
+    h += `<div class="row" style="margin-bottom:12px;gap:8px"><div class="chips" style="flex:1">${[['day', tr('health.range.day')], ['week', tr('health.range.week')], ['month', tr('health.range.month')]].map(([k, l]) => `<button class="chip ${range === k ? 'on' : ''}" data-act="hRange" data-v="${k}">${esc(l)}</button>`).join('')}</div></div>`;
     const canNext = dates[dates.length - 1] < today;
-    h += `<div class="between" style="margin-bottom:6px"><button class="iconbtn" data-act="hNav" data-d="-1" aria-label="Trước">${I.back}</button><b class="small">${rangeLabel(range, dates)}</b><button class="iconbtn" data-act="hNav" data-d="1" aria-label="Sau" ${canNext ? '' : 'disabled style="opacity:.3"'}><span style="display:block;transform:scaleX(-1)">${I.back}</span></button></div>`;
+    h += `<div class="between" style="margin-bottom:6px"><button class="iconbtn" data-act="hNav" data-d="-1" aria-label="${esc(tr('common.prev'))}">${I.back}</button><b class="small">${esc(rangeLabel(range, dates))}</b><button class="iconbtn" data-act="hNav" data-d="1" aria-label="${esc(tr('common.next'))}" ${canNext ? '' : 'disabled style="opacity:.3"'}><span style="display:block;transform:scaleX(-1)">${I.back}</span></button></div>`;
     const days = dates.map(d => ({ d, o: HD[d] || {} }));
     if (metric === 'sleep') h += healthSleep(range, days);
     else if (metric === 'hr') h += healthHr(range, days);
     else h += healthActivity(range, days);
     const tSleep = (HD[today] || {}).sleep, noStages = tSleep && !(tSleep.seg || []).some(x => x[2] !== 'u');
     if (window.HealthSync && HealthSync.isNative() && db.settings.hcConnected && (!tSleep || noStages) && anchor === today && metric === 'sleep')
-      h = `<div class="notice info" style="display:flex;gap:10px;align-items:center"><span class="grow">${tSleep ? 'Đêm qua chưa có chi tiết giai đoạn. Mở Mi Fitness để nó gửi sang, app tự cập nhật.' : 'Chưa có giấc ngủ đêm qua. Mi Fitness chỉ gửi dữ liệu khi được mở.'}</span><button class="btn sm pri" data-act="openMiFit">Mở Mi Fitness</button></div>` + h;
-    if (!Object.keys(HD).length) h += `<div class="notice info">Chưa có dữ liệu. ${window.HealthSync && HealthSync.isNative() ? 'Vào Cài đặt → Đồng hồ · Health Connect → Kết nối.' : 'Dữ liệu đồng hồ chỉ có ở bản Android (Cài đặt → Tải APK).'}</div>`;
+      h = `<div class="notice info" style="display:flex;gap:10px;align-items:center"><span class="grow">${esc(tSleep ? tr('health.noStagesBanner') : tr('health.noSleepBanner'))}</span><button class="btn sm pri" data-act="openMiFit">${esc(tr('today.openMiFit'))}</button></div>` + h;
+    if (!Object.keys(HD).length) h += `<div class="notice info">${esc(window.HealthSync && HealthSync.isNative() ? tr('health.noDataNative') : tr('health.noDataWeb'))}</div>`;
     return h;
-  };
+  }
   function healthSleep(range, days) {
     const SC = Charts.C.sleep, SN = Charts.C.sleepName;
     let h = '';
     if (range === 'day') {
       const s = days[0].o.sleep;
-      if (!s) return `<div class="card empty"><b>Không có dữ liệu ngủ</b>Đêm trước ngày này chưa có trong Health Connect.</div>`;
+      if (!s) return `<div class="card empty"><b>${esc(tr('health.noSleepTitle'))}</b>${esc(tr('health.noSleepDay'))}</div>`;
       const asleep = s.h * 60;
-      const napTxt = s.napMin ? ` · ngủ trưa ${s.napMin}′ (${(s.naps || []).map(n => Charts.hm(n[0])).join(', ')})` : '';
+      const napTxt = s.napMin ? ` · ${tr('health.nap', { min: s.napMin })}${s.naps && s.naps.length ? ` (${s.naps.map(n => Charts.hm(n[0])).join(', ')})` : ''}` : '';
       const scoreCol = s.score >= 80 ? 'var(--ok)' : s.score >= 60 ? 'var(--pr)' : 'var(--bad)';
-      const vit = [s.avgHr && `nhịp tim ${s.avgHr}${s.minHr ? ' (thấp ' + s.minHr + ')' : ''}`, s.spo2 && `SpO2 ${s.spo2}%`, s.breath && `thở ${s.breath}/phút`, s.awakeCount ? `thức giấc ${s.awakeCount} lần` : null].filter(Boolean).join(' · ');
-      h += `<div class="card"><div class="between" style="align-items:flex-start">${bigStat(durTxt(asleep), `${Charts.hm(Math.round(new Date(s.start) / 60000))} – ${Charts.hm(Math.round(new Date(s.end) / 60000))} · nằm ${durTxt(s.inBedH * 60).replace(/<[^>]+>/g, '')}${napTxt}`)}${s.score ? `<div style="text-align:center;margin-top:8px"><div style="font-size:28px;font-weight:850;color:${scoreCol}" class="num">${s.score}</div><div class="tiny muted">điểm ngủ</div></div>` : ''}</div>${Charts.hypnogram(s.seg)}${vit ? `<p class="small muted" style="margin:8px 0 0">Khi ngủ: ${vit}</p>` : ''}</div>`;
+      const vit = [s.avgHr && `HR ${s.avgHr}${s.minHr ? ' (min ' + s.minHr + ')' : ''}`, s.spo2 && `SpO2 ${s.spo2}%`, s.breath && `${isEn() ? 'resp' : 'thở'} ${s.breath}/min`, s.awakeCount ? `${isEn() ? 'woke' : 'thức giấc'} ${s.awakeCount}×` : null].filter(Boolean).join(' · ');
+      const spanTxt = s.start && s.end ? `${Charts.hm(Math.round(new Date(s.start) / 60000))} – ${Charts.hm(Math.round(new Date(s.end) / 60000))}${s.inBedH ? ' · ' + tr('health.inBed', { dur: durTxt(s.inBedH * 60).replace(/<[^>]+>/g, '') }) : ''}${napTxt}` : napTxt;
+      h += `<div class="card"><div class="between" style="align-items:flex-start">${bigStat(durTxt(asleep), esc(spanTxt))}${s.score ? `<div style="text-align:center;margin-top:8px"><div style="font-size:28px;font-weight:850;color:${scoreCol}" class="num">${s.score}</div><div class="tiny muted">${esc(tr('health.sleepScore'))}</div></div>` : ''}</div>${Charts.hypnogram(s.seg)}${vit ? `<p class="small muted" style="margin:8px 0 0">${esc(tr('health.duringSleep', { vit }))}</p>` : ''}</div>`;
       const parts = [['d', s.deepMin], ['l', s.lightMin], ['r', s.remMin], ['a', s.awakeMin]].filter(p => p[1]);
       if (parts.length) {
         const tot = parts.reduce((a, p) => a + p[1], 0);
-        h += `<div class="card">` + parts.map(([k, m]) => `<div style="margin:6px 0 10px"><div class="between small"><span><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${SC[k]};margin-right:8px"></i>${SN[k]}</span><span class="num"><b>${durTxt(m).replace(/<[^>]+>/g, '')}</b> <span class="muted">· ${Math.round(m / tot * 100)}%</span></span></div><div class="mbar" style="display:block;margin:5px 0 0"><div class="track"><div class="fill" style="width:${m / tot * 100}%;background:${SC[k]}"></div></div></div></div>`).join('') +
-          `<p class="tiny dim" style="margin:4px 0 0">Tham khảo người trưởng thành: ngủ sâu ~13–23%, REM ~20–25% thời gian ngủ; ngủ 7–9 giờ.</p></div>`;
+        h += `<div class="card">` + parts.map(([k, m]) => `<div style="margin:6px 0 10px"><div class="between small"><span><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${SC[k]};margin-right:8px"></i>${esc(SN[k])}</span><span class="num"><b>${durTxt(m).replace(/<[^>]+>/g, '')}</b> <span class="muted">· ${Math.round(m / tot * 100)}%</span></span></div><div class="mbar" style="display:block;margin:5px 0 0"><div class="track"><div class="fill" style="width:${m / tot * 100}%;background:${SC[k]}"></div></div></div></div>`).join('') +
+          `<p class="tiny dim" style="margin:4px 0 0">${esc(tr('health.sleepRef'))}</p></div>`;
       }
       const r = L.readiness(db, days[0].d);
-      if (r && r.restHr) h += `<div class="card small">Nhịp tim nghỉ sáng đó: <b>${r.restHr}</b>${r.rhrDelta !== null ? ` (${r.rhrDelta >= 0 ? '+' : ''}${r.rhrDelta} so với 14 ngày)` : ''}${r.hrv ? ` · HRV <b>${r.hrv}</b> ms` : ''}</div>`;
+      if (r && r.restHr) h += `<div class="card small">${esc(tr('health.morningRhr'))} <b>${r.restHr}</b>${r.rhrDelta !== null ? ` (${r.rhrDelta >= 0 ? '+' : ''}${r.rhrDelta} ${esc(tr('health.vs14d'))})` : ''}${r.hrv ? ` · HRV <b>${r.hrv}</b> ms` : ''}</div>`;
       return h;
     }
     const nights = days.map(({ d, o }) => o.sleep ? { d, s: o.sleep } : { d, s: null });
     const have = nights.filter(n => n.s);
-    if (!have.length) return `<div class="card empty"><b>Không có dữ liệu ngủ</b>trong khoảng này.</div>`;
+    if (!have.length) return `<div class="card empty"><b>${esc(tr('health.noSleepTitle'))}</b>${esc(tr('health.noSleepRange'))}</div>`;
     const avg = have.reduce((a, n) => a + n.s.h, 0) / have.length;
     const every = range === 'month' ? 5 : 1;
     const scored = have.filter(n => n.s.score);
-    h += `<div class="card">${bigStat(durTxt(avg * 60), `trung bình ${have.length} đêm · ${have.filter(n => n.s.h >= 7).length} đêm ≥ 7 giờ${scored.length ? ' · điểm TB ' + Math.round(scored.reduce((a, n) => a + n.s.score, 0) / scored.length) : ''}`)}` +
-      Charts.bars(nights.map((n, i) => ({ d: n.d, label: dayLabel(range, n.d, i), v: n.s ? Math.max(n.s.h, n.s.inBedH || 0) : 0, parts: n.s ? (n.s.deepMin || n.s.lightMin || n.s.remMin ? [[n.s.deepMin / 60, SC.d], [n.s.lightMin / 60, SC.l], [n.s.remMin / 60, SC.r], [n.s.awakeMin / 60, SC.a]] : [[n.s.h, SC.u]]) : null })), { target: 7, color: '#8d95a3', labelEvery: every, title: 'Giờ ngủ' }) +
-      legend([[SC.d, 'Sâu'], [SC.l, 'Nông'], [SC.r, 'REM'], [SC.a, 'Thức']]) + `</div>`;
-    const bed = have.map(n => new Date(n.s.start)), wake = have.map(n => new Date(n.s.end));
-    const avgClock = ds => { const m = ds.map(x => { let v = x.getHours() * 60 + x.getMinutes(); if (v < 12 * 60) v += 1440; return v; }); const a = Math.round(m.reduce((p, c) => p + c, 0) / m.length) % 1440; return `${String(Math.floor(a / 60)).padStart(2, '0')}:${String(a % 60).padStart(2, '0')}`; };
-    const avgWake = (() => { const m = wake.map(x => x.getHours() * 60 + x.getMinutes()); const a = Math.round(m.reduce((p, c) => p + c, 0) / m.length); return `${String(Math.floor(a / 60)).padStart(2, '0')}:${String(a % 60).padStart(2, '0')}`; })();
-    h += `<div class="section-t"><h2>Độ đều giờ ngủ</h2><span class="tiny muted">ngủ TB ${avgClock(bed)} · dậy TB ${avgWake}</span></div><div class="card">${Charts.regularity(nights.map((n, i) => ({ d: n.d, label: dayLabel(range, n.d, i), every, start: n.s ? Math.round(new Date(n.s.start) / 60000) : null, end: n.s ? Math.round(new Date(n.s.end) / 60000) : null })))}</div>`;
+    h += `<div class="card">${bigStat(durTxt(avg * 60), esc(tr('health.sleepAvgSub', { n: have.length, ok: have.filter(n => n.s.h >= 7).length }) + (scored.length ? tr('health.scoreAvgPart', { score: Math.round(scored.reduce((a, n) => a + n.s.score, 0) / scored.length) }) : '')))}` +
+      Charts.bars(nights.map((n, i) => ({ d: n.d, label: dayLabel(range, n.d, i), v: n.s ? Math.max(n.s.h, n.s.inBedH || 0) : 0, parts: n.s ? (n.s.deepMin || n.s.lightMin || n.s.remMin ? [[n.s.deepMin / 60, SC.d], [n.s.lightMin / 60, SC.l], [n.s.remMin / 60, SC.r], [n.s.awakeMin / 60, SC.a]] : [[n.s.h, SC.u]]) : null })), { target: 7, color: '#8d95a3', labelEvery: every, title: tr('health.tab.sleep') }) +
+      legend([[SC.d, tr('health.stageShort.deep')], [SC.l, tr('health.stageShort.light')], [SC.r, tr('health.stageShort.rem')], [SC.a, tr('health.stageShort.awake')]]) + `</div>`;
+    const withTimes = have.filter(n => n.s.start && n.s.end);
+    if (withTimes.length) {
+      const bed = withTimes.map(n => new Date(n.s.start)), wake = withTimes.map(n => new Date(n.s.end));
+      const avgClock = ds => { const m = ds.map(x => { let v = x.getHours() * 60 + x.getMinutes(); if (v < 12 * 60) v += 1440; return v; }); const a = Math.round(m.reduce((p, c) => p + c, 0) / m.length) % 1440; return `${String(Math.floor(a / 60)).padStart(2, '0')}:${String(a % 60).padStart(2, '0')}`; };
+      const avgWake = (() => { const m = wake.map(x => x.getHours() * 60 + x.getMinutes()); const a = Math.round(m.reduce((p, c) => p + c, 0) / m.length); return `${String(Math.floor(a / 60)).padStart(2, '0')}:${String(a % 60).padStart(2, '0')}`; })();
+      h += `<div class="section-t"><h2>${esc(tr('health.regularity'))}</h2><span class="tiny muted">${esc(tr('health.bedWakeAvg', { bed: avgClock(bed), wake: avgWake }))}</span></div><div class="card">${Charts.regularity(nights.map((n, i) => ({ d: n.d, label: dayLabel(range, n.d, i), every, start: n.s && n.s.start ? Math.round(new Date(n.s.start) / 60000) : null, end: n.s && n.s.end ? Math.round(new Date(n.s.end) / 60000) : null })))}</div>`;
+    }
     const tot = k => have.reduce((a, n) => a + (n.s[k] || 0), 0);
     const all = tot('deepMin') + tot('lightMin') + tot('remMin');
-    if (all) h += `<div class="card small">${[['d', 'deepMin'], ['l', 'lightMin'], ['r', 'remMin']].map(([k, f]) => `<div class="between" style="padding:4px 0"><span><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${SC[k]};margin-right:8px"></i>${SN[k]}</span><b class="num">${Math.round(tot(f) / have.length)}′/đêm · ${Math.round(tot(f) / all * 100)}%</b></div>`).join('')}</div>`;
+    if (all) h += `<div class="card small">${[['d', 'deepMin'], ['l', 'lightMin'], ['r', 'remMin']].map(([k, f]) => `<div class="between" style="padding:4px 0"><span><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${SC[k]};margin-right:8px"></i>${esc(SN[k])}</span><b class="num">${Math.round(tot(f) / have.length)}${esc(tr('health.perNight'))} · ${Math.round(tot(f) / all * 100)}%</b></div>`).join('')}</div>`;
     return h;
   }
   function lastHrDay() { const HD = (db.health && db.health.days) || {}; return Object.keys(HD).filter(k => HD[k].hrH).sort().pop() || null; }
@@ -744,21 +1243,21 @@
     if (range === 'day') {
       const o = days[0].o;
       const items = [...Array(24)].map((_, hr) => { const v = o.hrH && o.hrH[hr]; return { label: hr % 6 === 0 ? String(hr) : '', min: v && v[0], max: v && v[1], avg: v && v[2] }; });
-      if (!o.hrH && !o.restHr && !o.spo2) return `<div class="card empty"><b>Không có dữ liệu nhịp tim</b>Health Connect chưa có nhịp tim ngày này. Mi Fitness không phải lúc nào cũng gửi nhịp tim — mở Mi Fitness rồi đồng bộ lại.</div>`;
-      h += `<div class="card">${bigStat(o.hrMin ? `${o.hrMin}–${o.hrMax}<small> bpm</small>` : '—', [o.restHr && `nghỉ ${o.restHr} bpm`, o.hrv && `HRV ${o.hrv} ms`].filter(Boolean).join(' · '))}${Charts.rangeBars(items, { title: 'Nhịp tim theo giờ', line: o.restHr })}${legend([[Charts.C.hr, 'thấp nhất – cao nhất'], ['#fff', 'trung bình'], [Charts.C.hrv, o.restHrEst ? 'nhịp nghỉ (ước tính)' : 'nhịp tim nghỉ']])}</div>`;
-      if (o.spo2 || (o.sleep && o.sleep.spo2)) h += `<div class="card small"><div class="between"><span>SpO2</span><b class="num">${o.spo2 ? `TB ${o.spo2.avg}%${o.spo2.min ? ' · thấp ' + o.spo2.min + '%' : ''}` : ''}${o.sleep && o.sleep.spo2 ? `${o.spo2 ? ' · ' : ''}khi ngủ ${o.sleep.spo2}%` : ''}</b></div></div>`;
+      if (!o.hrH && !o.restHr && !o.spo2) return `<div class="card empty"><b>${esc(tr('health.noHrTitle'))}</b>${esc(tr('health.noHrBody'))}</div>`;
+      h += `<div class="card">${bigStat(o.hrMin ? `${o.hrMin}–${o.hrMax}<small> bpm</small>` : '—', [o.restHr && `${esc(tr('today.restHr').toLowerCase())} ${o.restHr} bpm`, o.hrv && `HRV ${o.hrv} ms`].filter(Boolean).join(' · '))}${Charts.rangeBars(items, { title: tr('health.hrByHour'), line: o.restHr })}${legend([[Charts.C.hr, tr('health.minMax')], ['#fff', tr('health.avg')], [Charts.C.hrv, o.restHrEst ? tr('health.restHrEst') : tr('today.restHr')]])}</div>`;
+      if (o.spo2 || (o.sleep && o.sleep.spo2)) h += `<div class="card small"><div class="between"><span>SpO2</span><b class="num">${o.spo2 ? `TB ${o.spo2.avg}%${o.spo2.min ? ' · min ' + o.spo2.min + '%' : ''}` : ''}${o.sleep && o.sleep.spo2 ? `${o.spo2 ? ' · ' : ''}${isEn() ? 'sleep' : 'khi ngủ'} ${o.sleep.spo2}%` : ''}</b></div></div>`;
       const ws = L.finished(db).filter(w => w.date === days[0].d && w.avgHr);
       if (ws.length) h += `<div class="card small">${ws.map(w => `<div class="between"><span>${esc(w.name)}</span><b>${w.avgHr} TB${w.maxHr ? ' · ' + w.maxHr + ' max' : ''}</b></div>`).join('')}</div>`;
       return h;
     }
     const every = range === 'month' ? 5 : 1;
-    const rest = days.filter(x => x.o.restHr);
-    h += `<div class="card">${bigStat(rest.length ? Math.round(rest.reduce((a, x) => a + x.o.restHr, 0) / rest.length) + '<small> bpm</small>' : '—', 'nhịp tim nghỉ trung bình')}${Charts.rangeBars(days.map((x, i) => ({ d: x.d, label: dayLabel(range, x.d, i), min: x.o.hrMin, max: x.o.hrMax, avg: x.o.restHr })), { labelEvery: every, title: 'Nhịp tim theo ngày' }) || `<p class="small muted">Health Connect không có nhịp tim trong khoảng này${lastHrDay() ? ' — gần nhất là ' + fmtDate(lastHrDay()) : ''}. Mi Fitness đôi khi không gửi nhịp tim; mở Mi Fitness rồi đồng bộ lại.</p>`}${legend([[Charts.C.hr, 'thấp – cao trong ngày'], ['#fff', 'nhịp nghỉ']])}</div>`;
-    if (rest.length > 1) h += `<div class="section-t"><h2>Nhịp tim nghỉ</h2><span class="tiny muted">thấp hơn = hồi phục tốt hơn</span></div><div class="card">${lineChart(rest.map(x => ({ x: x.d, y: x.o.restHr })), 'bpm')}</div>`;
+    const restRows = days.filter(x => x.o.restHr);
+    h += `<div class="card">${bigStat(restRows.length ? Math.round(restRows.reduce((a, x) => a + x.o.restHr, 0) / restRows.length) + '<small> bpm</small>' : '—', esc(tr('health.restHrAvg')))}${Charts.rangeBars(days.map((x, i) => ({ d: x.d, label: dayLabel(range, x.d, i), min: x.o.hrMin, max: x.o.hrMax, avg: x.o.restHr })), { labelEvery: every, title: tr('health.hrByDay') }) || `<p class="small muted">${esc(tr('health.noHrBody'))}${lastHrDay() ? ' (' + fmtDate(lastHrDay()) + ')' : ''}</p>`}${legend([[Charts.C.hr, tr('health.dayRange')], ['#fff', tr('today.restHr')]])}</div>`;
+    if (restRows.length > 1) h += `<div class="section-t"><h2>${esc(tr('today.restHr'))}</h2><span class="tiny muted">${esc(tr('health.lowerBetter'))}</span></div><div class="card">${lineChart(restRows.map(x => ({ x: x.d, y: x.o.restHr })), 'bpm')}</div>`;
     const sp = days.filter(x => (x.o.spo2 && x.o.spo2.avg) || (x.o.sleep && x.o.sleep.spo2));
-    if (sp.length > 1) h += `<div class="section-t"><h2>SpO2</h2><span class="tiny muted">bình thường ≥ 95%</span></div><div class="card">${lineChart(sp.map(x => ({ x: x.d, y: (x.o.spo2 && x.o.spo2.avg) || x.o.sleep.spo2 })), '%')}</div>`;
+    if (sp.length > 1) h += `<div class="section-t"><h2>SpO2</h2><span class="tiny muted">${esc(tr('health.spo2Normal'))}</span></div><div class="card">${lineChart(sp.map(x => ({ x: x.d, y: (x.o.spo2 && x.o.spo2.avg) || x.o.sleep.spo2 })), '%')}</div>`;
     const hrv = days.filter(x => x.o.hrv);
-    if (hrv.length > 1) h += `<div class="section-t"><h2>HRV</h2><span class="tiny muted">cao hơn = hồi phục tốt hơn</span></div><div class="card">${lineChart(hrv.map(x => ({ x: x.d, y: x.o.hrv })), 'ms')}</div>`;
+    if (hrv.length > 1) h += `<div class="section-t"><h2>HRV</h2><span class="tiny muted">${esc(tr('health.higherBetter'))}</span></div><div class="card">${lineChart(hrv.map(x => ({ x: x.d, y: x.o.hrv })), 'ms')}</div>`;
     return h;
   }
   function healthActivity(range, days) {
@@ -766,19 +1265,19 @@
     let h = '';
     if (range === 'day') {
       const o = days[0].o;
-      if (!o.steps && !o.activeKcal) return `<div class="card empty"><b>Không có dữ liệu hoạt động</b>cho ngày này.</div>`;
-      h += `<div class="card">${bigStat((o.steps || 0).toLocaleString('vi-VN') + '<small> bước</small>', `mục tiêu ${goal.toLocaleString('vi-VN')} · ${o.activeKcal || 0} kcal vận động${o.totalKcal ? ` · tổng ${o.totalKcal} kcal` : ''}`)}`;
-      if (o.stepsH) h += Charts.bars([...Array(24)].map((_, hr) => ({ label: hr % 6 === 0 ? String(hr) : '', v: o.stepsH[hr] || 0 })), { color: Charts.C.steps, title: 'Bước theo giờ' });
+      if (!o.steps && !o.activeKcal) return `<div class="card empty"><b>${esc(tr('health.noActTitle'))}</b>${esc(tr('health.noActDay'))}</div>`;
+      h += `<div class="card">${bigStat((o.steps || 0).toLocaleString(loc()) + `<small> ${esc(tr('health.steps'))}</small>`, esc(tr('health.stepGoalLine', { goal: goal.toLocaleString(loc()), act: o.activeKcal || 0 }) + (o.totalKcal ? ` · total ${o.totalKcal} kcal` : '')))}`;
+      if (o.stepsH) h += Charts.bars([...Array(24)].map((_, hr) => ({ label: hr % 6 === 0 ? String(hr) : '', v: o.stepsH[hr] || 0 })), { color: Charts.C.steps, title: tr('health.stepsByHour') });
       return h + `</div>`;
     }
     const every = range === 'month' ? 5 : 1;
     const st = days.filter(x => x.o.steps);
-    h += `<div class="card">${bigStat(st.length ? Math.round(st.reduce((a, x) => a + x.o.steps, 0) / st.length).toLocaleString('vi-VN') + '<small> bước/ngày</small>' : '—', `${st.filter(x => x.o.steps >= goal).length}/${st.length} ngày đạt ${goal.toLocaleString('vi-VN')}`)}${Charts.bars(days.map((x, i) => ({ d: x.d, label: dayLabel(range, x.d, i), v: x.o.steps || 0 })), { color: Charts.C.steps, hitColor: '#36d16f', target: goal, labelEvery: every, title: 'Bước chân' })}</div>`;
+    h += `<div class="card">${bigStat(st.length ? Math.round(st.reduce((a, x) => a + x.o.steps, 0) / st.length).toLocaleString(loc()) + `<small> ${esc(tr('health.stepsPerDay'))}</small>` : '—', esc(tr('health.stepDaysHit', { hit: st.filter(x => x.o.steps >= goal).length, total: st.length, goal: goal.toLocaleString(loc()) })))}${Charts.bars(days.map((x, i) => ({ d: x.d, label: dayLabel(range, x.d, i), v: x.o.steps || 0 })), { color: Charts.C.steps, hitColor: '#36d16f', target: goal, labelEvery: every, title: tr('health.steps') })}</div>`;
     const d0 = days[0].d, d1 = days[days.length - 1].d;
     const ws = ((db.health && db.health.sessions) || []).filter(x => { const d = L.localDate(new Date(x.start)); return d >= d0 && d <= d1; }).reverse();
-    if (ws.length) h += `<div class="section-t"><h2>Buổi tập đồng hồ</h2><span class="tiny muted">${ws.length} buổi</span></div><div class="list">` + ws.slice(0, 20).map(x => `<div class="li" style="cursor:default"><div class="ph" style="color:var(--acc)">${x.trainEffect != null ? x.trainEffect : '♥'}</div><div class="grow"><b>${fmtDate(L.localDate(new Date(x.start)))} · ${Charts.hm(Math.round(new Date(x.start) / 60000))}</b><span class="small muted">${x.durationMin}′ · TB ${x.avgHr || '—'} · max ${x.maxHr || '—'} · ${x.kcal || '—'} kcal${x.trainLoad != null ? ' · tải ' + x.trainLoad : ''}</span></div></div>`).join('') + `</div>`;
+    if (ws.length) h += `<div class="section-t"><h2>${esc(tr('health.watchSessions'))}</h2><span class="tiny muted">${ws.length}</span></div><div class="list">` + ws.slice(0, 20).map(x => `<div class="li" style="cursor:default"><div class="ph" style="color:var(--acc)">${x.trainEffect != null ? x.trainEffect : '♥'}</div><div class="grow"><b>${fmtDate(L.localDate(new Date(x.start)))} · ${Charts.hm(Math.round(new Date(x.start) / 60000))}</b><span class="small muted">${x.durationMin}′ · TB ${x.avgHr || '—'} · max ${x.maxHr || '—'} · ${x.kcal || '—'} kcal${x.trainLoad != null ? ' · load ' + x.trainLoad : ''}</span></div></div>`).join('') + `</div>`;
     const kc = days.filter(x => x.o.activeKcal);
-    if (kc.length) h += `<div class="section-t"><h2>Calo vận động</h2><span class="tiny muted">TB ${Math.round(kc.reduce((a, x) => a + x.o.activeKcal, 0) / kc.length)} kcal/ngày</span></div><div class="card">${Charts.bars(days.map((x, i) => ({ d: x.d, label: dayLabel(range, x.d, i), v: x.o.activeKcal || 0 })), { color: Charts.C.kcal, labelEvery: every, title: 'Calo vận động' })}</div>`;
+    if (kc.length) h += `<div class="section-t"><h2>${esc(tr('health.activeKcal'))}</h2><span class="tiny muted">TB ${Math.round(kc.reduce((a, x) => a + x.o.activeKcal, 0) / kc.length)} kcal</span></div><div class="card">${Charts.bars(days.map((x, i) => ({ d: x.d, label: dayLabel(range, x.d, i), v: x.o.activeKcal || 0 })), { color: Charts.C.kcal, labelEvery: every, title: tr('health.activeKcal') })}</div>`;
     return h;
   }
 
@@ -795,43 +1294,43 @@
   PAGES.profile = () => {
     const p = db.profile || {}, n = db.nutrition || {};
     const t = L.nutritionTargets(db);
-    let h = head('Hồ sơ & dinh dưỡng', 'Dùng để tính calo, protein');
-    h += `<div class="card"><div class="grid3"><div class="field"><label class="f">Giới tính</label><select class="inp" data-prof="sex"><option value="male" ${p.sex !== 'female' ? 'selected' : ''}>Nam</option><option value="female" ${p.sex === 'female' ? 'selected' : ''}>Nữ</option></select></div>
-      <div class="field"><label class="f">Cao (cm)</label><input class="inp num" inputmode="numeric" data-prof="heightCm" value="${esc(p.heightCm ?? '')}"></div><div class="field"><label class="f">Tuổi</label><input class="inp num" inputmode="numeric" data-prof="age" value="${esc(p.age ?? '')}"></div></div>
-      <p class="tiny muted" style="margin:0">Cân nặng lấy từ mục Cân nặng (tab Tiến bộ) hoặc từ Health Connect. Hiện tại: <b>${t.kg ? t.kg + ' kg' : 'chưa có'}</b></p></div>
-      <div class="card"><label class="f">Mục tiêu</label><div class="chips" style="margin-bottom:12px">${Object.entries(L.GOALS).map(([k, g]) => `<button class="chip ${(n.goal || 'maintain') === k ? 'on' : ''}" data-act="goal" data-v="${k}">${g.label} ${g.kcal ? (g.kcal > 0 ? '+' : '') + g.kcal : '±0'}</button>`).join('')}</div>
-      <div class="field" style="margin:0"><label class="f">Protein (g/kg) — để trống = ${L.GOALS[n.goal || 'maintain'].protein}</label><input class="inp num" inputmode="decimal" data-nut="proteinPerKg" value="${esc(n.proteinPerKg ?? '')}"></div></div>`;
-    h += `<div class="card small">${t.kcal ? `Mục tiêu hiện tại: <b>${t.kcal} kcal</b> · <b>${t.protein} g protein</b><br><span class="muted">Tiêu hao ≈ ${t.tdee.value} kcal — ${esc(t.tdee.method)}</span>` : '<span class="muted">Nhập đủ chiều cao, tuổi và cân nặng để tính.</span>'}${t.trend !== null ? `<br><span class="muted">Xu hướng cân nặng 21 ngày: ${t.trend > 0 ? '+' : ''}${t.trend} kg/tuần</span>` : ''}</div>
-      <p class="tiny muted">AI Coach thấy các số này cùng log tập, giấc ngủ và calo để điều chỉnh. Muốn tăng cơ khô: tăng ~0,25 kg/tuần; giảm mỡ: giảm 0,3–0,7 kg/tuần.</p>`;
+    let h = head(esc(tr('profile.title')), esc(tr('profile.sub')));
+    h += `<div class="card"><div class="grid3"><div class="field"><label class="f">${esc(tr('profile.sex'))}</label><select class="inp" data-prof="sex"><option value="male" ${p.sex !== 'female' ? 'selected' : ''}>${esc(tr('profile.male'))}</option><option value="female" ${p.sex === 'female' ? 'selected' : ''}>${esc(tr('profile.female'))}</option></select></div>
+      <div class="field"><label class="f">${esc(tr('profile.height'))}</label><input class="inp num" inputmode="numeric" data-prof="heightCm" value="${esc(p.heightCm ?? '')}"></div><div class="field"><label class="f">${esc(tr('profile.age'))}</label><input class="inp num" inputmode="numeric" data-prof="age" value="${esc(p.age ?? '')}"></div></div>
+      <p class="tiny muted" style="margin:0">${esc(tr('profile.weightNote'))} <b>${t.kg ? t.kg + ' kg' : esc(tr('common.none'))}</b></p></div>
+      <div class="card"><label class="f">${esc(tr('profile.goal'))}</label><div class="chips" style="margin-bottom:12px">${Object.entries(L.GOALS).map(([k, g]) => `<button class="chip ${(n.goal || 'maintain') === k ? 'on' : ''}" data-act="goal" data-v="${k}">${esc(I18n ? I18n.goalLabel(k) : g.label)} ${g.kcal ? (g.kcal > 0 ? '+' : '') + g.kcal : '±0'}</button>`).join('')}</div>
+      <div class="field" style="margin:0"><label class="f">${esc(tr('profile.proteinPerKg', { def: L.GOALS[n.goal || 'maintain'].protein }))}</label><input class="inp num" inputmode="decimal" data-nut="proteinPerKg" value="${esc(n.proteinPerKg ?? '')}"></div></div>`;
+    h += `<div class="card small">${t.kcal ? `${esc(tr('profile.currentTarget', { kcal: t.kcal, protein: t.protein }))}${t.tdee ? `<br><span class="muted">${esc(tr('nut.tdeeLine', { kcal: t.tdee.value, method: t.tdee.method }))}</span>` : ''}` : `<span class="muted">${esc(tr('profile.fillPrompt'))}</span>`}${t.trend !== null ? `<br><span class="muted">${esc(tr('profile.trend21', { trend: (t.trend > 0 ? '+' : '') + t.trend }))}</span>` : ''}${autoTuneSummaryBlock(L.localDate())}</div>
+      <p class="tiny muted">${esc(tr('profile.coachTip'))}</p>`;
     return h;
   };
 
   PAGES.coach = () => {
     const c = db.settings.ai || {};
     const configured = c.provider && c.model && (aiKey || c.provider === 'custom');
-    let h = head('AI Coach', configured ? `${esc((Coach.PRESETS[c.provider] || {}).label || c.provider)} · ${esc(c.model)}` : 'Chưa cấu hình');
-    h += `<details class="card" ${configured ? '' : 'open'} style="padding:12px 16px"><summary style="font-weight:700;cursor:pointer">Cấu hình nhà cung cấp</summary><div style="margin-top:12px">
-      <div class="field"><label class="f">Nhà cung cấp</label><select class="inp" id="aiProv">${Object.entries(Coach.PRESETS).map(([k, v]) => `<option value="${k}" ${c.provider === k ? 'selected' : ''}>${v.label}</option>`).join('')}</select></div>
-      <div class="field"><label class="f">Base URL</label><input class="inp" id="aiUrl" value="${esc(c.baseUrl || Coach.PRESETS[c.provider || 'anthropic'].baseUrl)}"></div>
-      <div class="field"><label class="f">Model</label><input class="inp" id="aiModel" value="${esc(c.model || Coach.PRESETS[c.provider || 'anthropic'].model)}"></div>
-      <div class="field"><label class="f">API key (chỉ lưu trên máy này, không nằm trong backup)</label><input class="inp" id="aiKey" type="password" autocomplete="off" value="${esc(aiKey)}"></div>
-      <button class="btn pri wide" data-act="aiSave">Lưu cấu hình</button><p class="tiny muted" style="margin-bottom:0">Mỗi lần bấm sẽ gửi giáo án + log 6 tuần (không có key/tên bạn) tới nhà cung cấp đã chọn. Phí tính vào tài khoản API của bạn.</p></div></details>`;
-    h += `<button class="btn pri wide" data-act="aiReview" ${ui.coachBusy || !configured ? 'disabled' : ''}>${ui.coachBusy ? '<span class="spinner"></span> Đang phân tích…' : '✦ Đánh giá 6 tuần & đề xuất giáo án'}</button>
-      <div class="card" style="margin-top:12px"><label class="f">Hỏi coach</label><textarea class="inp" id="aiQ" placeholder="VD: Bench đứng 3 tuần, nên deload hay đổi rep range?"></textarea><button class="btn wide" style="margin-top:8px" data-act="aiAsk" ${ui.coachBusy || !configured ? 'disabled' : ''}>Gửi câu hỏi</button></div>`;
+    let h = head(esc(tr('coach.title')), configured ? `${esc((Coach.PRESETS[c.provider] || {}).label || c.provider)} · ${esc(c.model)}` : esc(tr('coach.notConfigured')));
+    h += `<details class="card" ${configured ? '' : 'open'} style="padding:12px 16px"><summary style="font-weight:700;cursor:pointer">${esc(tr('coach.providerConfig'))}</summary><div style="margin-top:12px">
+      <div class="field"><label class="f">${esc(tr('coach.provider'))}</label><select class="inp" id="aiProv">${Object.entries(Coach.PRESETS).map(([k, v]) => `<option value="${k}" ${c.provider === k ? 'selected' : ''}>${v.label}</option>`).join('')}</select></div>
+      <div class="field"><label class="f">${esc(tr('coach.baseUrl'))}</label><input class="inp" id="aiUrl" value="${esc(c.baseUrl || Coach.PRESETS[c.provider || 'anthropic'].baseUrl)}"></div>
+      <div class="field"><label class="f">${esc(tr('coach.model'))}</label><input class="inp" id="aiModel" value="${esc(c.model || Coach.PRESETS[c.provider || 'anthropic'].model)}"></div>
+      <div class="field"><label class="f">${esc(tr('coach.apiKey'))}</label><input class="inp" id="aiKey" type="password" autocomplete="off" value="${esc(aiKey)}"></div>
+      <button class="btn pri wide" data-act="aiSave">${esc(tr('coach.saveConfig'))}</button><p class="tiny muted" style="margin-bottom:0">${esc(tr('coach.privacyNote'))}</p></div></details>`;
+    h += `<button class="btn pri wide" data-act="aiReview" ${ui.coachBusy || !configured ? 'disabled' : ''}>${ui.coachBusy ? `<span class="spinner"></span> ${esc(tr('coach.analyzing'))}` : esc(tr('coach.reviewBtn'))}</button>
+      <div class="card" style="margin-top:12px"><label class="f">${esc(tr('coach.askLabel'))}</label><textarea class="inp" id="aiQ" placeholder="${esc(tr('coach.askPh'))}"></textarea><button class="btn wide" style="margin-top:8px" data-act="aiAsk" ${ui.coachBusy || !configured ? 'disabled' : ''}>${esc(tr('coach.sendQ'))}</button></div>`;
     const r = ui.coachResult;
     if (r) {
       if (r.error) h += `<div class="notice">${esc(r.error)}</div>`;
       else {
         h += `<div class="card"><div class="coach-out">${esc(r.text)}</div></div>`;
         if (r.proposal) {
-          h += `<div class="section-t"><h2>Đề xuất thay đổi</h2></div><div class="card">${r.proposal.summary ? `<p class="small" style="margin-top:0">${esc(r.proposal.summary)}</p>` : ''}`;
-          h += r.proposal.changes.length ? r.proposal.changes.map((ch, i) => `<label class="change"><input type="checkbox" data-change="${i}" ${ch.applied ? 'disabled checked' : 'checked'}><div><b class="small">${esc(Coach.describeChange(db, ch))}</b>${ch.applied ? ' <span class="badge ok">đã áp dụng</span>' : ''}<div class="tiny muted">${esc(ch.reason || '')}</div></div></label>`).join('') + `<button class="btn pri wide" style="margin-top:10px" data-act="aiApply">Áp dụng mục đã chọn</button>` : '<p class="small muted">Coach không đề xuất đổi giáo án.</p>';
+          h += `<div class="section-t"><h2>${esc(tr('coach.proposalTitle'))}</h2></div><div class="card">${r.proposal.summary ? `<p class="small" style="margin-top:0">${esc(r.proposal.summary)}</p>` : ''}`;
+          h += r.proposal.changes.length ? r.proposal.changes.map((ch, i) => `<label class="change"><input type="checkbox" data-change="${i}" ${ch.applied ? 'disabled checked' : 'checked'}><div><b class="small">${esc(Coach.describeChange(db, ch))}</b>${ch.applied ? ` <span class="badge ok">${esc(tr('coach.applied'))}</span>` : ''}<div class="tiny muted">${esc(ch.reason || '')}</div></div></label>`).join('') + `<button class="btn pri wide" style="margin-top:10px" data-act="aiApply">${esc(tr('coach.applySelected'))}</button>` : `<p class="small muted">${esc(tr('coach.noChanges'))}</p>`;
           h += `</div>`;
         }
       }
     }
     const log = (db.coachLog || []).slice().reverse();
-    if (log.length) h += `<div class="section-t"><h2>Trước đây</h2></div>` + log.map(x => `<details class="card" style="padding:12px 16px"><summary class="small" style="cursor:pointer"><b>${new Date(x.at).toLocaleDateString('vi-VN')}</b> · ${esc(x.q ? x.q.slice(0, 60) : 'Đánh giá & đề xuất')}</summary><div class="coach-out small" style="margin-top:8px">${esc(x.text)}</div></details>`).join('');
+    if (log.length) h += `<div class="section-t"><h2>${esc(tr('coach.historyTitle'))}</h2></div>` + log.map(x => `<details class="card" style="padding:12px 16px"><summary class="small" style="cursor:pointer"><b>${new Date(x.at).toLocaleDateString(loc())}</b> · ${esc(x.q ? x.q.slice(0, 60) : tr('coach.reviewDefaultTitle'))}</summary><div class="coach-out small" style="margin-top:8px">${esc(x.text)}</div></details>`).join('');
     return h;
   };
 
@@ -855,13 +1354,14 @@
       await N.cancel({ notifications: [{ id: 7001 }] });
       if (!rest || !db.settings.restNotify) return;
       if (!(await lnSetup())) return;
-      await N.schedule({ notifications: [{ id: 7001, channelId: 'rest', title: 'Hết giờ nghỉ', body: rest.label ? 'Tiếp: ' + rest.label : 'Vào hiệp tiếp theo', schedule: { at: new Date(rest.endAt), allowWhileIdle: true } }] });
+      await N.schedule({ notifications: [{ id: 7001, channelId: 'rest', title: isEn() ? 'Rest complete' : 'Hết giờ nghỉ', body: rest.label ? (isEn() ? 'Up next: ' : 'Tiếp: ') + rest.label : (isEn() ? 'Next set' : 'Vào hiệp tiếp theo'), schedule: { at: new Date(rest.endAt), allowWhileIdle: true } }] });
     } catch (e) { /* notification is a bonus; the in-app timer still runs */ }
   }
-  // complete set i of item it (values already on the set); false when the main metric is missing
+
+  // complete set i of item it; alternates A1 -> A2 before starting full rest timer when superset-paired!
   function commitSet(w, it, i) {
     const s = it.sets[i];
-    if (!L.setFilled(s, it.type)) { toast(it.type === 'cardio' ? 'Nhập số phút hoặc km' : it.type === 'timed' ? 'Nhập số giây' : 'Nhập số reps'); return false; }
+    if (!L.setFilled(s, it.type)) { toast(tr(it.type === 'cardio' ? 'workout.enterCardio' : it.type === 'timed' ? 'workout.enterSec' : 'workout.enterReps')); return false; }
     if (it.type === 'unilateral' && L.num(s.repsB) === null) s.repsB = s.reps;
     s.done = true; s.at = new Date().toISOString();
     const prs = L.detectPR(db, w, it, s);
@@ -869,19 +1369,42 @@
     save();
     if (prs.length) {
       const p = prs[0];
-      toast(`🏆 PR ${p.kind === 'e1rm' ? 'e1RM' : p.kind === 'kg' ? 'tạ' : 'reps'}: ${p.value}${p.kind === 'reps' ? '' : ' kg'} (trước ${p.prev})`, 'pr');
+      const kindLbl = p.kind === 'e1rm' ? 'e1RM' : p.kind === 'kg' ? (isEn() ? 'weight' : 'tạ') : 'reps';
+      toast(tr('workout.prToast', { kind: kindLbl, val: p.value + (p.kind === 'reps' ? '' : ' kg'), prev: p.prev }), 'pr');
       if (db.settings.vibrate && navigator.vibrate) navigator.vibrate([60, 40, 60]);
     }
-    const isLast = it.sets.every(x => x.done);
     if (w.status === 'active' && db.settings.autoRest && it.type !== 'cardio') {
-      const nxt = currentSet(w);
-      startRest((it.target && it.target.rest) || 90, nxt ? `${nxt.it.name} · hiệp ${nxt.it.sets.slice(0, nxt.i + 1).filter(x => !x.warmup).length}` : (isLast ? 'Bài tiếp theo' : it.name));
+      const restPlan = L.shouldStartFullRest(w, it);
+      const nxt = restPlan.next;
+      if (!restPlan.fullRest && nxt) {
+        // Intra-superset transition (A1 -> A2): do NOT start full rest timer; jump straight to A2!
+        rest = null;
+        renderRest();
+        scheduleRestNote();
+        if (!prs.length) {
+          toast(`⚡ ${restPlan.supersetNextTag ? restPlan.supersetNextTag + ' · ' : ''}${tr('superset.nextInPair', { name: exTitle(nxt.it) })}`);
+        }
+      } else {
+        const isLast = it.sets.every(x => x.done);
+        let restSec = (it.target && it.target.rest) || 90;
+        const ssG = it.supersetGroup || it.supersetId;
+        if (ssG) {
+          const groupRests = w.items.filter(x => (x.supersetGroup || x.supersetId) === ssG).map(x => (x.target && x.target.rest) || 90);
+          if (groupRests.length) restSec = Math.max(...groupRests);
+        }
+        const nxtSetNum = nxt ? nxt.it.sets.slice(0, nxt.i + 1).filter(x => !x.warmup).length : 1;
+        const label = nxt
+          ? `${restPlan.supersetNextTag ? restPlan.supersetNextTag + ' · ' : ''}${exTitle(nxt.it)} · ${isEn() ? 'set' : 'hiệp'} ${nxtSetNum}`
+          : (isLast ? tr('dock.nextEx') : exTitle(it));
+        startRest(restSec, label);
+      }
     }
     return true;
   }
+
   function startRest(sec, label) {
     rest = { endAt: Date.now() + sec * 1000, total: sec, label, alerted: false };
-    renderRest(); scheduleRestNote();
+    renderRest(); renderSidePanel(); scheduleRestNote();
   }
   function dockVisible() { const t = top(); const w = t && t.type === 'workout' && wById(t.id); return !!(w && w.status === 'active'); }
   function renderRest() {
@@ -893,26 +1416,43 @@
       tick(); return;
     }
     if (!rest) { root.innerHTML = ''; return; }
-    root.innerHTML = `<div class="rest" id="restBox"><div class="clock" id="restClock">0:00</div><div class="grow small"><div class="muted tiny">Nghỉ</div><div class="ellipsis" style="font-weight:600">${esc(rest.label || '')}</div></div><button class="btn sm" data-act="restAdj" data-v="-15">−15</button><button class="btn sm" data-act="restAdj" data-v="15">+15</button><button class="btn sm pri" data-act="restStop">Bỏ</button><div class="bar" id="restBar"></div></div>`;
+    root.innerHTML = `<div class="rest" id="restBox"><div class="clock" id="restClock">0:00</div><div class="grow small"><div class="muted tiny">${esc(tr('dock.rest'))}</div><div class="ellipsis" style="font-weight:600">${esc(rest.label || '')}</div></div><button class="btn sm" data-act="restAdj" data-v="-15">−15</button><button class="btn sm" data-act="restAdj" data-v="15">+15</button><button class="btn sm pri" data-act="restStop">${esc(tr('dock.skip'))}</button><div class="bar" id="restBar"></div></div>`;
     tick();
   }
   function tick() {
     if (rest) {
       const left = (rest.endAt - Date.now()) / 1000;
+      const fmt = mmss(left > 0 ? Math.ceil(left) : left);
+      const pct = Math.max(0, Math.min(100, (left / rest.total) * 100)) + '%';
       const c = $('#restClock'), bar = $('#restBar'), box = $('#restBox');
-      if (c) c.textContent = mmss(left > 0 ? Math.ceil(left) : left);
-      if (bar) bar.style.width = Math.max(0, Math.min(100, (left / rest.total) * 100)) + '%';
+      if (c) c.textContent = fmt;
+      if (bar) bar.style.width = pct;
       if (box) box.classList.toggle('over', left <= 0);
       const dc = $('#dockClock'), db2 = $('#dockBar'), dr = $('#dockRestRow');
-      if (dc) dc.textContent = mmss(left > 0 ? Math.ceil(left) : left);
-      if (db2) db2.style.width = Math.max(0, Math.min(100, (left / rest.total) * 100)) + '%';
+      if (dc) dc.textContent = fmt;
+      if (db2) db2.style.width = pct;
       if (dr) dr.classList.toggle('over', left <= 0);
+      const hc = $('#hudClock');
+      if (hc) { hc.textContent = fmt; hc.classList.toggle('over', left <= 0); }
+      const sc = $('#sideRestClock'), sb = $('#sideRestBar');
+      if (sc) sc.textContent = fmt;
+      if (sb) sb.style.width = pct;
       if (left <= 0 && !rest.alerted) { rest.alerted = true; alertRest(); }
-      if (left < -180) { rest = null; renderRest(); }
+      if (left < -180) { rest = null; renderRest(); renderSidePanel(); }
     }
-    const el = $('#elapsed');
     const t = top();
-    if (el && t && t.type === 'workout') { const w = wById(t.id); if (w) el.textContent = mmss((Date.now() - new Date(w.startedAt)) / 1000); }
+    if (t && t.type === 'workout') {
+      const w = wById(t.id);
+      if (w) {
+        const elTxt = mmss((Date.now() - new Date(w.startedAt)) / 1000);
+        const el = $('#elapsed');
+        if (el) el.textContent = elTxt;
+        if (!rest) {
+          const hc = $('#hudClock');
+          if (hc) { hc.textContent = elTxt; hc.classList.remove('over'); }
+        }
+      }
+    }
   }
   setInterval(tick, 500);
   function alertRest() {
@@ -949,13 +1489,12 @@
   // ---------- toast / io ----------
   let toastT = null;
   function toast(msg, kind = '') {
-    $('#toast-root').innerHTML = `<div class="toast ${kind}">${msg}</div>`;
+    $('#toast-root').innerHTML = `<div class="toast ${kind}">${esc(msg)}</div>`;
     clearTimeout(toastT); toastT = setTimeout(() => { $('#toast-root').innerHTML = ''; }, kind === 'pr' ? 3800 : 2600);
   }
   function download(name, text, mime) {
     const P = window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins;
     if (P && P.Filesystem && P.Share) {
-      // Android WebView cannot follow <a download>: write to app cache, then open the share sheet (Drive, Files, Zalo…)
       P.Filesystem.writeFile({ path: name, data: text, directory: 'CACHE', encoding: 'utf8' })
         .then(r => P.Share.share({ title: name, files: [r.uri], dialogTitle: 'Lưu / gửi ' + name }))
         .catch(e => { if (!/cancel/i.test(e.message || '')) alert('Không xuất được file: ' + e.message); });
@@ -967,46 +1506,307 @@
     setTimeout(() => URL.revokeObjectURL(url), 5000);
   }
   async function copy(text) {
-    try { await navigator.clipboard.writeText(text); toast('Đã copy'); }
-    catch (e) { const x = document.createElement('textarea'); x.value = text; document.body.appendChild(x); x.select(); document.execCommand('copy'); x.remove(); toast('Đã copy'); }
+    try { await navigator.clipboard.writeText(text); toast(tr('common.copied')); }
+    catch (e) { const x = document.createElement('textarea'); x.value = text; document.body.appendChild(x); x.select(); document.execCommand('copy'); x.remove(); toast(tr('common.copied')); }
   }
   const stamp = () => L.localDate().replace(/-/g, '');
   function markBackup() { db.settings.lastBackupAt = new Date().toISOString(); save(); }
 
   // ---------- actions ----------
-  function findItem(itemId) { const w = wById(top().id); return { w, it: w && w.items.find(i => i.id === itemId) }; }
-  function readRowInputs(itemId, i) { return [...document.querySelectorAll(`input[data-item="${itemId}"][data-set="${i}"]`)]; }
+  function findItem(itemId) {
+    const t = top();
+    const w = (t && t.type === 'workout' && wById(t.id)) || activeWorkout();
+    return { w, it: w && w.items.find(i => i.id === itemId) };
+  }
+  function readRowInputs(itemId, i) { return [...document.querySelectorAll('.sets input[data-f]')].filter(inp => inp.dataset.item === itemId && +inp.dataset.set === i); }
+
+  function resolveItemWorkKg(w, it) {
+    for (const s of it.sets) {
+      if (!s.warmup && L.num(s.kg) > 0) return L.num(s.kg);
+    }
+    if (ui.dock && ui.dock.key && ui.dock.key.startsWith(it.id + ':') && L.num(ui.dock.kg) > 0) return L.num(ui.dock.kg);
+    const sug = L.suggestion(db, it, w ? w.id : null, db.settings.kgStep);
+    if (sug && L.num(sug.kg) > 0) return L.num(sug.kg);
+    const last = L.lastPerformance(db, it.exerciseId, w ? w.id : null);
+    if (last) {
+      const ws = last.item.sets.filter(L.isWork);
+      if (ws.length) {
+        const mx = Math.max(...ws.map(s => L.num(s.kg) || 0));
+        if (mx > 0) return mx;
+      }
+    }
+    return isDbItem(it) ? 14 : 60;
+  }
 
   const ACT = {
-    tab: b => { ui.tabScroll[ui.tab] = window.scrollY; const same = ui.tab === b.dataset.tab; ui.tab = b.dataset.tab; render(); window.scrollTo(0, same ? 0 : (ui.tabScroll[ui.tab] || 0)); },
+    tab: b => { closeAllPages(); ui.tabScroll[ui.tab] = window.scrollY; const same = ui.tab === b.dataset.tab; ui.tab = b.dataset.tab; render(); window.scrollTo(0, same ? 0 : (ui.tabScroll[ui.tab] || 0)); },
     back: () => back(),
-    open: b => { const page = b.dataset.page; if (page === 'picker') ui.pickQ = ''; if (page === 'health') { ui.hDate = null; if (b.dataset.range) ui.hRange = b.dataset.range; ui.hMetric = b.dataset.id || ui.hMetric; closeAllPages(); ui.tab = 'health'; window.scrollTo(0, 0); render(); return; } open({ type: page, id: b.dataset.id || '' }); },
+    open: b => {
+      const page = b.dataset.page;
+      if (page === 'picker') ui.pickQ = '';
+      if (page === 'onboarding' && ProgramsPro) ui.onbState = ProgramsPro.defaultOnboardingState(db);
+      if (page === 'csvImport') ui.csvPreview = null;
+      if (page === 'health') { ui.hDate = null; if (b.dataset.range) ui.hRange = b.dataset.range; ui.hMetric = b.dataset.id || ui.hMetric; closeAllPages(); ui.tab = 'health'; window.scrollTo(0, 0); render(); return; }
+      open({ type: page, id: b.dataset.id || '' });
+    },
     install: async () => { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice; installEvt = null; render(); },
+    closeSide: () => { ui.sideOpen = false; renderSidePanel(); },
+    quickRest: b => { unlockAudio(); startRest(+b.dataset.sec || 90, ''); },
+    setTheme: b => { db.settings.theme = b.dataset.v; applyTheme(b.dataset.v); save(); render(); },
+    setLang: b => { applyLang(b.dataset.v); save(); render(); },
     sleep: b => { ui.sleep = ui.sleep === b.dataset.v ? null : b.dataset.v; render(); },
+
+    // ---- Onboarding & 10 Universal Programs ----
+    onbPick: b => {
+      if (!ProgramsPro) return;
+      const res = ProgramsPro.handleAction(ui.onbState, b.dataset, db, curLang());
+      if (res && res.state) { ui.onbState = res.state; render(); }
+    },
+    onbSkip: () => {
+      db.settings.onboardingDone = true;
+      save();
+      if (top() && top().type === 'onboarding') back(); else render();
+    },
+    progCat: b => {
+      ui.progCat = b.dataset.cat || 'all';
+      db._progCat = ui.progCat;
+      render();
+    },
+    applyTrack: b => {
+      if (!ProgramsPro) return;
+      const trackId = b.dataset.track;
+      const trk = ProgramsPro.getTrack(trackId);
+      if (!trk) return;
+      const onOnb = top() && top().type === 'onboarding';
+      if (!onOnb && db.templates.length && !confirm(isEn()
+        ? `Switch active routine templates to "${trk.nameEn}"? Your workout history, PRs & health data stay 100% intact.`
+        : `Áp dụng giáo án "${trk.nameVi}"? Lịch sử tập, PR, cân nặng & dữ liệu đồng hồ được giữ nguyên 100%.`)) return;
+      const res = ProgramsPro.applyTrack(db, trackId, { lang: curLang() });
+      if (CatalogPro) for (const e of db.exercises) CatalogPro.enrichExercise(e);
+      invalidateExMap();
+      save();
+      toast(isEn() ? `Activated: ${trk.nameEn}` : `Đã áp dụng: ${trk.nameVi}`);
+      if (onOnb) { closeAllPages(); ui.tab = 'today'; render(); }
+      else render();
+    },
+
+    // ---- TDEE Auto-Tune & Muscle Target Bands ----
+    applyAutoTune: b => {
+      const k = L.num(b.dataset.kcal);
+      if (!k) return;
+      db.nutrition = db.nutrition || { goal: 'maintain', days: {} };
+      db.nutrition.customKcal = k;
+      save(); render();
+      toast(isEn() ? `Updated target to ${k} kcal/day` : `Đã cập nhật mục tiêu ${k} kcal/ngày`);
+    },
+    resetAutoTune: () => {
+      if (db.nutrition) delete db.nutrition.customKcal;
+      save(); render();
+    },
+    resetMuscleTargets: () => {
+      delete db.settings.muscleTargets;
+      save(); render();
+      toast(tr('common.saved'));
+    },
+
+    // ---- Workout Start, HUD, Supersets, Warmups, Plate Calc, Swap ----
     start: b => {
       const act = activeWorkout();
-      if (act) { if (!confirm(`Đang có buổi "${act.name}" chưa kết thúc. Mở buổi đó?`)) return; while (ui.stack.length) ui.stack.pop(); history.replaceState({ depth: 0 }, ''); open({ type: 'workout', id: act.id }); return; }
+      if (act) { if (!confirm(tr('workout.confirmActive', { name: act.name }))) return; closeAllPages(); open({ type: 'workout', id: act.id }); return; }
       const tp = b.dataset.tpl ? db.templates.find(t => t.id === b.dataset.tpl) : null;
       const w = L.newWorkout(db, tp);
       if (ui.sleep) w.readiness = ui.sleep;
-      if (b.dataset.light) { w.light = true; w.name += ' (nhẹ)'; for (const it of w.items) { if (it.sets.length > 1) it.sets.pop(); it.note = 'Bản nhẹ: giữ tạ, dư 3 reps'; } }
+      if (b.dataset.light) {
+        w.light = true;
+        w.name += tr('today.lightSuffix');
+        const rd2 = GymTools ? GymTools.computeReadinessV2(db, L.localDate()) : null;
+        if (GymTools && rd2 && rd2.level !== 'good') {
+          const adj = GymTools.adjustWorkoutForReadiness(db, w, rd2);
+          if (adj.changed) w.items = adj.items;
+        } else {
+          for (const it of w.items) { if (it.sets.length > 1) it.sets.pop(); it.note = tr('today.lightNote'); }
+        }
+      }
       db.workouts.push(w); save();
-      while (ui.stack.length) ui.stack.pop();
-      history.replaceState({ depth: 0 }, '');
+      closeAllPages();
       ui.tab = 'today';
       open({ type: 'workout', id: w.id });
     },
+    toggleHud: () => {
+      ui.hudMode = !ui.hudMode;
+      document.body.classList.toggle('hud-mode', ui.hudMode);
+      render();
+    },
+    superset: b => {
+      const w = wById(b.dataset.id); if (!w) return;
+      const r = L.toggleSuperset(w.items, +b.dataset.i);
+      ui.dock = null;
+      save(); render();
+      toast(r.linked ? tr('superset.linkedToast') : tr('superset.unlinkedToast'));
+    },
+    tsuperset: b => {
+      const tp = db.templates.find(x => x.id === top().id); if (!tp) return;
+      const r = L.toggleSuperset(tp.items, +b.dataset.i);
+      save(); render();
+      toast(r.linked ? tr('superset.linkedToast') : tr('superset.unlinkedToast'));
+    },
+    addWarmups: b => {
+      if (!GymTools) return;
+      const { w, it } = findItem(b.dataset.item); if (!it) return;
+      const wKg = resolveItemWorkKg(w, it);
+      const wReps = (it.target && it.target.repLow) || 8;
+      const warms = GymTools.generateWarmups(wKg, wReps, { db, item: it, isDumbbell: isDbItem(it) });
+      if (!warms.length) {
+        toast(isEn() ? 'Weight too light for progressive warm-ups' : 'Mức tạ hiện tại chưa cần tách hiệp khởi động');
+        return;
+      }
+      const warmRows = warms.map(ws => {
+        const o = { done: false, warmup: true, kg: String(ws.kg), reps: String(ws.reps) };
+        if (it.type === 'unilateral') o.repsB = String(ws.reps);
+        return o;
+      });
+      it.sets = [...warmRows, ...it.sets];
+      ui.dock = null;
+      save(); render();
+      toast(isEn() ? `Added ${warmRows.length} warm-up sets` : `Đã thêm ${warmRows.length} hiệp khởi động`);
+    },
+    plates: b => {
+      let kg = ui.plate.kg || 60, bar = ui.plate.bar || 'olympic', itemId = null, workoutId = null;
+      if (b.dataset.item) {
+        const { w, it } = findItem(b.dataset.item);
+        if (it) {
+          kg = resolveItemWorkKg(w, it);
+          bar = isDbItem(it) ? 'spinlock' : 'olympic';
+          itemId = it.id;
+          workoutId = w ? w.id : null;
+        }
+      } else if (b.dataset.ex) {
+        const e = exMap()[b.dataset.ex];
+        if (e) {
+          const bst = L.bests(db, e.id);
+          bar = (e.equipment === 'dumbbell' || e.loadMode === 'per_side_db') ? 'spinlock' : 'olympic';
+          kg = bst.kg || (bar === 'spinlock' ? 14 : 60);
+        }
+      }
+      ui.plate = { kg, bar, itemId, workoutId };
+      open({ type: 'plates', id: itemId || '' });
+    },
+    plateBar: b => {
+      ui.plate.bar = b.dataset.bar;
+      if (b.dataset.bar === 'spinlock' && ui.plate.kg > 45) ui.plate.kg = 16;
+      if (b.dataset.bar === 'olympic' && ui.plate.kg < 20) ui.plate.kg = 60;
+      render();
+    },
+    plateStep: b => {
+      ui.plate.kg = Math.max(0, L.round1((L.num(ui.plate.kg) || 0) + (+b.dataset.d)));
+      render();
+    },
+    plateToggle: b => {
+      const k = L.num(b.dataset.kg);
+      if (!k) return;
+      const curList = Array.isArray(db.settings.plates) && db.settings.plates.length
+        ? [...db.settings.plates]
+        : [25, 20, 15, 10, 5, 2.5, 1.25];
+      const idx = curList.indexOf(k);
+      if (idx >= 0 && curList.length > 1) curList.splice(idx, 1);
+      else if (idx < 0) curList.push(k);
+      db.settings.plates = curList.sort((a, c) => c - a);
+      save(); render();
+    },
+    plateApply: b => {
+      const kg = L.num(b.dataset.kg);
+      if (kg === null || !ui.plate.itemId) { back(); return; }
+      const w = ui.plate.workoutId ? wById(ui.plate.workoutId) : activeWorkout();
+      const it = w && w.items.find(x => x.id === ui.plate.itemId);
+      if (it) {
+        for (const s of it.sets) if (!s.done && !s.warmup) s.kg = String(kg);
+        ui.dock = null;
+        save();
+      }
+      back();
+    },
+    swapItem: b => {
+      const w = wById(b.dataset.id);
+      const it = w && w.items.find(x => x.id === b.dataset.item);
+      if (!it) return;
+      ui.swapEq = 'all';
+      open({ type: 'swap', mode: 'workout', workoutId: w.id, itemId: it.id, exId: it.exerciseId, exName: it.name });
+    },
+    tswap: b => {
+      const tp = db.templates.find(x => x.id === top().id);
+      const idx = +b.dataset.i;
+      const it = tp && tp.items[idx];
+      if (!it) return;
+      ui.swapEq = 'all';
+      open({ type: 'swap', mode: 'template', tplId: tp.id, tplIdx: idx, exId: it.exerciseId });
+    },
+    swapEq: b => { ui.swapEq = b.dataset.v || 'all'; render(); },
+    applySwap: b => {
+      const t = top();
+      const cand = exMap()[b.dataset.cid];
+      if (!t || !cand) return;
+      if (t.mode === 'workout') {
+        const w = wById(t.workoutId);
+        const it = w && w.items.find(x => x.id === t.itemId);
+        if (it) {
+          it.exerciseId = cand.id;
+          it.name = cand.name;
+          it.type = cand.type;
+          for (const s of it.sets) if (!s.done) { delete s.kg; delete s.reps; delete s.repsB; delete s.band; delete s.sec; }
+          ui.dock = null;
+          save();
+        }
+      } else if (t.mode === 'template') {
+        const tp = db.templates.find(x => x.id === t.tplId);
+        if (tp && tp.items[t.tplIdx]) {
+          tp.items[t.tplIdx].exerciseId = cand.id;
+          save();
+        }
+      }
+      back();
+      toast(isEn() ? `Swapped to ${exTitle(cand)}` : `Đã đổi sang ${cand.name}`);
+    },
+
+    // ---- 1080x1350 Share Card PNG ----
+    doShareCard: async b => {
+      if (!GymTools) return;
+      const w = wById(b.dataset.id);
+      if (!w) return;
+      try {
+        const cv = $('#shareCanvas');
+        const res = await GymTools.exportShareCardPNG(w, db, curLang(), {
+          canvas: cv || null,
+          action: b.dataset.mode === 'download' ? 'download' : 'share',
+        });
+        if (res && res.ok) toast(res.method === 'download' ? (isEn() ? 'PNG saved' : 'Đã tải ảnh PNG') : (isEn() ? 'Shared!' : 'Đã xuất ảnh thành tích'));
+      } catch (e) { toast((e && e.message) || 'Share error'); }
+    },
+
+    // ---- CSV Imports (Strong / Hevy / FitNotes & Garmin / Apple Health) ----
+    csvUnit: b => { ui.csvUnit = b.dataset.v; render(); },
+    pickWorkoutCsv: () => $('#csvWorkoutFile').click(),
+    confirmWorkoutCsv: () => {
+      if (!ui.csvPreview || !GymTools) return;
+      const r = GymTools.importExternalWorkoutCSV(ui.csvPreview.rawText, db, { unit: ui.csvUnit === 'auto' ? undefined : ui.csvUnit });
+      invalidateExMap();
+      ui.csvPreview = null;
+      save(); Store.flush();
+      closeAllPages(); ui.tab = 'history'; render();
+      toast(tr('csvImport.doneToast', { n: r.addedWorkouts }));
+    },
+    importHealthCsv: () => $('#csvHealthFile').click(),
+
     tick: b => {
       unlockAudio();
       const { w, it } = findItem(b.dataset.item); if (!it) return;
       const i = +b.dataset.set, s = it.sets[i];
       if (s.done) {
         const k = it.id + ':' + i;
-        if (ui.untick !== k) { ui.untick = k; setTimeout(() => { if (ui.untick === k) ui.untick = null; }, 2500); toast('Chạm ✓ lần nữa để bỏ tick'); return; }
-        ui.untick = null; s.done = false; delete s.pr; save(); render(); return;
+        if (ui.untick !== k) { ui.untick = k; setTimeout(() => { if (ui.untick === k) ui.untick = null; }, 2500); toast(tr('workout.untickHint')); return; }
+        ui.untick = null; s.done = false; delete s.pr; ui.dock = null; save(); render(); return;
       }
       for (const inp of readRowInputs(it.id, i)) { if (inp.value.trim() === '' && inp.dataset.ph) inp.value = inp.dataset.ph; s[inp.dataset.f] = inp.value.trim(); }
-      if (commitSet(w, it, i)) render();
+      if (commitSet(w, it, i)) { ui.dock = null; render(); }
     },
     // ---- dock (one-tap logging) ----
     dockStep: b => {
@@ -1027,7 +1827,7 @@
       if (!cur || !d) return;
       const { it, i } = cur, s = it.sets[i];
       if ((it.type === 'weight' || it.type === 'unilateral') && !(L.num(d.kg) > 0)) {
-        toast('Đặt số kg trước — bấm + hoặc chạm vào số'); const k = document.querySelector('[data-dock="kg"]'); if (k) { k.focus(); k.select(); } return;
+        toast(tr('workout.enterKgFirst')); const k = document.querySelector('[data-dock="kg"]'); if (k) { k.focus(); k.select(); } return;
       }
       const str = v => (v === null || v === undefined || v === '') ? '' : String(v);
       if (it.type === 'cardio') s.min = str(d.min);
@@ -1041,34 +1841,36 @@
       ui.dock = null;
       render();
       const next = currentSet(w);
-      if (next && next.it !== it) requestAnimationFrame(() => { const el = document.getElementById('it-' + next.it.id); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); });
+      if (next && next.it !== it && !ui.hudMode) requestAnimationFrame(() => { const el = document.getElementById('it-' + next.it.id); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); });
     },
-    warm: b => { const { it } = findItem(b.dataset.item); if (!it) return; const s = it.sets[+b.dataset.set]; s.warmup = !s.warmup; if (s.done) { const { w } = findItem(b.dataset.item); const prs = L.detectPR(db, w, it, s); if (prs.length) s.pr = prs.map(p => p.kind); else delete s.pr; } save(); render(); },
-    addSet: b => { const { it } = findItem(b.dataset.item); if (!it) return; it.sets.push({ done: false }); save(); render(); },
+    warm: b => { const { w, it } = findItem(b.dataset.item); if (!it) return; const s = it.sets[+b.dataset.set]; s.warmup = !s.warmup; if (s.done) { const prs = L.detectPR(db, w, it, s); if (prs.length) s.pr = prs.map(p => p.kind); else delete s.pr; } ui.dock = null; save(); render(); },
+    addSet: b => { const { it } = findItem(b.dataset.item); if (!it) return; it.sets.push({ done: false }); ui.dock = null; save(); render(); },
     rmSet: b => {
       const { it } = findItem(b.dataset.item); if (!it || !it.sets.length) return;
       const s = it.sets[it.sets.length - 1];
-      if (s.done && !confirm('Xoá hiệp cuối (đã hoàn thành)?')) return;
-      it.sets.pop(); save(); render();
+      if (s.done && !confirm(tr('workout.confirmRmSet'))) return;
+      it.sets.pop(); ui.dock = null; save(); render();
     },
-    moveItem: b => { const w = wById(b.dataset.id); const i = +b.dataset.i, j = i + +b.dataset.d; if (j < 0 || j >= w.items.length) return; [w.items[i], w.items[j]] = [w.items[j], w.items[i]]; save(); render(); },
-    rmItem: b => { const w = wById(b.dataset.id); const it = w.items[+b.dataset.i]; if (it.sets.some(L.isDone) && !confirm(`Xoá ${it.name} và các hiệp đã ghi?`)) return; w.items.splice(+b.dataset.i, 1); save(); render(); },
-    discard: b => { if (!confirm('Huỷ buổi này? Mọi hiệp đã ghi sẽ mất.')) return; db.workouts = db.workouts.filter(w => w.id !== b.dataset.id); rest = null; save(); back(); },
-    pick: b => { ui.pickQ = ''; open({ type: 'picker', mode: b.dataset.mode, id: b.dataset.id }); },
+    moveItem: b => { const w = wById(b.dataset.id); const i = +b.dataset.i, j = i + +b.dataset.d; if (j < 0 || j >= w.items.length) return; [w.items[i], w.items[j]] = [w.items[j], w.items[i]]; ui.dock = null; save(); render(); },
+    rmItem: b => { const w = wById(b.dataset.id); const it = w.items[+b.dataset.i]; if (it.sets.some(L.isDone) && !confirm(tr('workout.confirmRmItem', { name: it.name }))) return; w.items.splice(+b.dataset.i, 1); L.normalizeSupersetGroups(w.items); ui.dock = null; save(); render(); },
+    discard: b => { if (!confirm(tr('workout.confirmDiscard'))) return; db.workouts = db.workouts.filter(w => w.id !== b.dataset.id); rest = null; ui.hudMode = false; document.body.classList.remove('hud-mode'); save(); back(); },
+    pick: b => { ui.pickQ = ''; ui.pickEq = 'all'; open({ type: 'picker', mode: b.dataset.mode, id: b.dataset.id }); },
+    libEq: b => { ui.libEq = b.dataset.v || 'all'; render(); },
+    pickEq: b => { ui.pickEq = b.dataset.v || 'all'; render(); },
     pickEx: b => addPicked(exMap()[b.dataset.id]),
     pickNew: () => {
       const name = ui.pickQ.trim(); if (!name) return;
       const e = { id: L.uid('x'), name, type: 'weight', muscles: [], focus: '', custom: true, image: null, guide: {} };
-      db.exercises.push(e); addPicked(e);
+      db.exercises.push(e); invalidateExMap(); addPicked(e);
     },
     rpe: b => { const w = wById(b.dataset.id); w.rpe = L.num(w.rpe) === +b.dataset.v ? null : +b.dataset.v; save(); render(); },
     finish: b => {
       const w = wById(b.dataset.id);
       const pending = w.items.reduce((n, it) => n + it.sets.filter(s => !s.done && L.setFilled(s, it.type)).length, 0);
-      const keepPending = pending ? confirm(`${pending} hiệp đã nhập số nhưng chưa tick ✓.\nOK = lưu luôn các hiệp này · Huỷ = bỏ chúng`) : false;
+      const keepPending = pending ? confirm(tr('finish.pendingConfirm', { n: pending })) : false;
       const done = s => s.done || (keepPending && L.setFilled(s, w.items.find(it => it.sets.includes(s)).type));
       const anyDone = w.items.some(it => it.sets.some(done));
-      if (!anyDone && !confirm('Không có hiệp nào được tick ✓. Vẫn lưu buổi (chỉ thời lượng/ghi chú)?')) return;
+      if (!anyDone && !confirm(tr('finish.noSetsConfirm'))) return;
       const nowIso = new Date().toISOString();
       for (const it of w.items) { for (const s of it.sets) if (!s.done && done(s)) { s.done = true; s.at = s.at || nowIso; } it.sets = it.sets.filter(L.isDone); }
       w.items = w.items.filter(it => it.sets.length);
@@ -1076,25 +1878,30 @@
       for (const f of ['durationMin', 'sleepH', 'avgHr', 'kcal']) w[f] = L.num(w[f]);
       const bk = L.num(($('#finBody') || {}).value);
       if (bk) { db.body = db.body.filter(x => x.date !== w.date); db.body.push({ date: w.date, kg: bk }); }
-      L.fillFromHealth(db, w); // sleep now; watch HR/kcal arrive on a later sync and are matched then
-      rest = null; save(); Store.flush();
-      toast('Đã lưu buổi tập 💪');
+      L.fillFromHealth(db, w);
+      rest = null; ui.hudMode = false; document.body.classList.remove('hud-mode');
+      save(); Store.flush();
+      toast(tr('finish.savedToast'));
       ui.stack.pop(); ui.stack[ui.stack.length - 1] = { type: 'view', id: w.id }; history.back();
     },
     editW: b => open({ type: 'workout', id: b.dataset.id }),
     repeat: b => {
-      if (activeWorkout()) { toast('Đang có buổi chưa kết thúc'); return; }
+      if (activeWorkout()) { toast(tr('history.activeExists')); return; }
       const src = wById(b.dataset.id);
       const w = L.newWorkout(db, null);
       w.name = src.name; w.templateId = src.templateId;
-      w.items = src.items.map(it => ({ ...L.newItem(db, exMap()[it.exerciseId] || { id: it.exerciseId, name: it.name, type: it.type }, it.target), name: it.name, type: it.type }));
+      w.items = src.items.map(it => {
+        const ni = { ...L.newItem(db, exMap()[it.exerciseId] || { id: it.exerciseId, name: it.name, type: it.type }, it.target), name: it.name, type: it.type };
+        if (it.supersetGroup) ni.supersetGroup = it.supersetGroup;
+        return ni;
+      });
       w.items.forEach((it, k) => { it.sets = Array.from({ length: Math.max(1, src.items[k].sets.filter(s => !s.warmup).length) }, () => ({ done: false })); });
       db.workouts.push(w); save(); replaceTop({ type: 'workout', id: w.id });
     },
     copyW: b => { const w = wById(b.dataset.id); copy(`${w.date} · ${w.name}\n` + w.items.map(it => `- ${it.name}: ${it.sets.filter(L.isDone).map(s => (s.warmup ? '(k) ' : '') + L.describeSet(s, it.type)).join(' | ')}`).join('\n') + (w.notes ? `\nGhi chú: ${w.notes}` : '')); },
-    delW: b => { const w = wById(b.dataset.id); if (!confirm(`Xoá buổi ${w.name} ngày ${fmtDate(w.date)}?`)) return; db.workouts = db.workouts.filter(x => x.id !== w.id); save(); back(); toast('Đã xoá'); },
+    delW: b => { const w = wById(b.dataset.id); if (!confirm(tr('history.confirmDel', { name: w.name, date: fmtDate(w.date) }))) return; db.workouts = db.workouts.filter(x => x.id !== w.id); save(); back(); toast(tr('common.deleted')); },
     progex: b => { ui.progEx = b.dataset.id; render(); },
-    addBody: () => { const v = L.num($('#bodyKg').value); if (!v || v < 20 || v > 300) { toast('Nhập cân nặng hợp lệ'); return; } const d = L.localDate(); db.body = db.body.filter(x => x.date !== d); db.body.push({ date: d, kg: v }); save(); render(); toast('Đã lưu cân nặng'); },
+    addBody: () => { const v = L.num($('#bodyKg').value); if (!v || v < 20 || v > 300) { toast(tr('progress.weightInvalid')); return; } const d = L.localDate(); db.body = db.body.filter(x => x.date !== d); db.body.push({ date: d, kg: v }); save(); render(); toast(tr('progress.weightSaved')); },
     libseg: b => { ui.libSeg = b.dataset.v; render(); },
     muscle: b => {
       const t = top(); const e = t.id ? exMap()[t.id] : null;
@@ -1107,28 +1914,29 @@
     },
     saveEx: () => {
       const t = top();
-      const name = $('#exName').value.trim(); if (!name) { toast('Nhập tên bài'); return; }
+      const name = $('#exName').value.trim(); if (!name) { toast(tr('exEdit.enterName')); return; }
       const data = { name, type: $('#exType').value, focus: $('#exFocus').value.trim() };
       let e = t.id ? exMap()[t.id] : null;
       if (t.draftMuscles) data.muscles = t.draftMuscles;
       if (e) Object.assign(e, data);
-      else { e = Object.assign({ id: L.uid('x'), custom: true, image: null, guide: {}, muscles: [] }, data); db.exercises.push(e); }
-      save(); back(); toast('Đã lưu');
+      else { e = Object.assign({ id: L.uid('x'), custom: true, image: null, guide: {}, muscles: [] }, data); db.exercises.push(e); invalidateExMap(); }
+      save(); back(); toast(tr('common.saved'));
     },
     delEx: b => {
       const used = L.finished(db).some(w => w.items.some(it => it.exerciseId === b.dataset.id));
-      if (!confirm(used ? 'Bài này có trong lịch sử. Lịch sử vẫn giữ tên bài, nhưng bài sẽ biến khỏi thư viện. Xoá?' : 'Xoá bài này?')) return;
+      if (!confirm(tr(used ? 'exEdit.confirmDelUsed' : 'exEdit.confirmDel'))) return;
       db.exercises = db.exercises.filter(e => e.id !== b.dataset.id);
+      invalidateExMap();
       for (const t of db.templates) t.items = t.items.filter(i => i.exerciseId !== b.dataset.id);
       save(); ui.stack.splice(-2); history.go(-2);
     },
-    newTpl: () => { const t = { id: L.uid('t'), name: 'Giáo án mới', short: '', days: [], items: [] }; db.templates.push(t); save(); open({ type: 'template', id: t.id }); },
+    newTpl: () => { const t = { id: L.uid('t'), name: tr('library.newTplDefault'), short: '', days: [], items: [] }; db.templates.push(t); save(); open({ type: 'template', id: t.id }); },
     tday: b => { const tp = db.templates.find(x => x.id === top().id); const d = +b.dataset.v; tp.days = (tp.days || []).includes(d) ? tp.days.filter(x => x !== d) : [...(tp.days || []), d]; save(); render(); },
     tmove: b => { const tp = db.templates.find(x => x.id === top().id); const i = +b.dataset.i, j = i + +b.dataset.d; if (j < 0 || j >= tp.items.length) return; [tp.items[i], tp.items[j]] = [tp.items[j], tp.items[i]]; save(); render(); },
-    trm: b => { const tp = db.templates.find(x => x.id === top().id); tp.items.splice(+b.dataset.i, 1); save(); render(); },
-    delTpl: b => { if (!confirm('Xoá giáo án này? Lịch sử không bị ảnh hưởng.')) return; db.templates = db.templates.filter(t => t.id !== b.dataset.id); db.deletedTemplates = [...(db.deletedTemplates || []), b.dataset.id]; save(); back(); },
-    backup: () => { download(`GymLog_backup_${stamp()}.json`, L.backupJSON(db), 'application/json'); markBackup(); toast('Đã tải file backup'); render(); },
-    csv: () => { download(`GymLog_sets_${stamp()}.csv`, L.toCSV(db), 'text/csv;charset=utf-8'); toast('Đã tải CSV'); },
+    trm: b => { const tp = db.templates.find(x => x.id === top().id); tp.items.splice(+b.dataset.i, 1); L.normalizeSupersetGroups(tp.items); save(); render(); },
+    delTpl: b => { if (!confirm(tr('tpl.confirmDel'))) return; db.templates = db.templates.filter(t => t.id !== b.dataset.id); db.deletedTemplates = [...(db.deletedTemplates || []), b.dataset.id]; save(); back(); },
+    backup: () => { download(`GymLog_backup_${stamp()}.json`, L.backupJSON(db), 'application/json'); markBackup(); toast(isEn() ? 'Backup downloaded' : 'Đã tải file backup'); render(); },
+    csv: () => { download(`GymLog_sets_${stamp()}.csv`, L.toCSV(db), 'text/csv;charset=utf-8'); toast(isEn() ? 'CSV downloaded' : 'Đã tải CSV'); },
     shareBackup: async () => {
       const f = new File([L.backupJSON(db)], `GymLog_backup_${stamp()}.json`, { type: 'application/json' });
       if (!navigator.canShare || !navigator.canShare({ files: [f] })) { ACT.backup(); return; }
@@ -1138,17 +1946,19 @@
     import: () => $('#importFile').click(),
     restoreSnap: async () => {
       const { db: snap, meta } = await Store.loadSnapshot();
-      if (!snap) { toast('Chưa có bản tự lưu'); return; }
+      if (!snap) { toast(tr('settings.noSnap')); return; }
       if (!confirm(`Khôi phục dữ liệu về bản tự lưu ngày ${meta && meta.date}? (${(snap.workouts || []).filter(w => w.status === 'done').length} buổi). Thay đổi sau thời điểm đó sẽ mất.`)) return;
-      db = L.mergeSeed(L.normalizeDB(snap), SEED); closeAllPages(); save(); render(); toast('Đã khôi phục');
+      db = L.mergeSeed(L.normalizeDB(snap), SEED);
+      if (CatalogPro) for (const e of db.exercises) CatalogPro.enrichExercise(e);
+      invalidateExMap(); closeAllPages(); save(); render(); toast(tr('settings.restoredToast'));
     },
     restAdj: b => { if (rest) { rest.endAt += +b.dataset.v * 1000; rest.total = Math.max(rest.total, (rest.endAt - Date.now()) / 1000); rest.alerted = false; tick(); scheduleRestNote(); } },
-    restStop: () => { rest = null; renderRest(); scheduleRestNote(); },
+    restStop: () => { rest = null; renderRest(); renderSidePanel(); scheduleRestNote(); },
     aiSave: async () => {
       const provider = $('#aiProv').value;
       db.settings.ai = { provider, baseUrl: $('#aiUrl').value.trim(), model: $('#aiModel').value.trim() };
       aiKey = $('#aiKey').value.trim();
-      await Store.put('aiKey', aiKey); save(); toast('Đã lưu cấu hình'); render();
+      await Store.put('aiKey', aiKey); save(); toast(tr('common.saved')); render();
     },
     openItem: b => { ui.openItems[b.dataset.item] = true; render(); },
     hMetric: b => { if (top() && top().type === 'health') replaceTop({ type: 'health', id: b.dataset.v }); else { ui.hMetric = b.dataset.v; render(); } },
@@ -1162,23 +1972,24 @@
     },
     addFood: () => {
       const kcal = L.num($('#nKcal').value), p = L.num($('#nP').value);
-      if (kcal === null && p === null) { toast('Nhập kcal hoặc protein'); return; }
+      if (kcal === null && p === null) { toast(tr('nut.needInput')); return; }
       const d = L.localDate();
       db.nutrition = db.nutrition || { goal: 'maintain', days: {} };
       const day = db.nutrition.days[d] || (db.nutrition.days[d] = { entries: [] });
       day.entries.push({ t: new Date().toISOString(), kcal: kcal || 0, p: p || 0, label: $('#nLabel').value.trim() });
       save(); render();
     },
-    addFav: b => { const f = (ui.favs || [])[+b.dataset.i]; if (!f) return; const d = L.localDate(); db.nutrition = db.nutrition || { goal: 'maintain', days: {} }; const day = db.nutrition.days[d] || (db.nutrition.days[d] = { entries: [] }); day.entries.push({ t: new Date().toISOString(), kcal: f.kcal, p: f.p, label: f.label }); save(); render(); toast('Đã thêm ' + f.label); },
+    addFav: b => { const f = (ui.favs || [])[+b.dataset.i]; if (!f) return; const d = L.localDate(); db.nutrition = db.nutrition || { goal: 'maintain', days: {} }; const day = db.nutrition.days[d] || (db.nutrition.days[d] = { entries: [] }); day.entries.push({ t: new Date().toISOString(), kcal: f.kcal, p: f.p, label: f.label }); save(); render(); toast(tr('nut.addedFav', { label: f.label })); },
     rmFood: b => { const d = db.nutrition.days[L.localDate()]; if (!d) return; d.entries.splice(+b.dataset.i, 1); save(); render(); },
-    goal: b => { db.nutrition.goal = b.dataset.v; save(); render(); },
-    csvDaily: () => { download(`GymLog_daily_${stamp()}.csv`, L.toDailyCSV(db), 'text/csv;charset=utf-8'); toast('Đã tải CSV theo ngày'); },
+    goal: b => { db.nutrition.goal = b.dataset.v; delete db.nutrition.customKcal; save(); render(); },
+    csvDaily: () => { download(`GymLog_daily_${stamp()}.csv`, L.toDailyCSV(db), 'text/csv;charset=utf-8'); toast(isEn() ? 'Daily CSV downloaded' : 'Đã tải CSV theo ngày'); },
     hcConnect: async () => {
       try {
         const av = await HealthSync.available();
         if (!av.available) { alert('Health Connect không khả dụng: ' + (av.reason || '')); return; }
         const st = await HealthSync.connect();
-        db.settings.hcConnected = (st.readAuthorized || []).length > 0;
+        const isIos = window.Capacitor && window.Capacitor.getPlatform && window.Capacitor.getPlatform() === 'ios';
+        db.settings.hcConnected = isIos ? true : ((st.readAuthorized || []).length > 0);
         save();
         if (!db.settings.hcConnected) { toast('Chưa cấp quyền nào'); render(); return; }
         await healthSync(true);
@@ -1187,7 +1998,7 @@
     hcSync: () => healthSync(true),
     miLogin: async () => {
       const http = window.MiSync && MiSync.capacitorHttp();
-      if (!http) { toast('Chỉ có trong bản Android'); return; }
+      if (!http) { toast(tr('settings.androidOnly')); return; }
       const deviceId = MiCloud.newDeviceId();
       try {
         const ch = await MiCloud.requestQr(http, deviceId);
@@ -1211,20 +2022,21 @@
     },
     openMiFit: async () => {
       const AL = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.AppLauncher;
-      if (!AL) { toast('Chỉ có trong bản Android'); return; }
+      if (!AL) { toast(tr('settings.androidOnly')); return; }
       try { ui.syncOnResume = true; await AL.openUrl({ url: 'com.xiaomi.wearable' }); }
       catch (e) { ui.syncOnResume = false; toast('Không mở được Mi Fitness: ' + e.message); }
     },
     hcSettings: () => HealthSync.openSettings().catch(e => toast(e.message)),
     aiReview: () => runCoach(() => Coach.review(db, db.settings.ai, aiKey), null),
-    aiAsk: () => { const q = $('#aiQ').value.trim(); if (!q) { toast('Nhập câu hỏi'); return; } runCoach(() => Coach.ask(db, db.settings.ai, aiKey, q), q); },
+    aiAsk: () => { const q = $('#aiQ').value.trim(); if (!q) { toast(tr('coach.enterQ')); return; } runCoach(() => Coach.ask(db, db.settings.ai, aiKey, q), q); },
     aiApply: () => {
       const r = ui.coachResult; if (!r || !r.proposal) return;
       let n = 0;
       document.querySelectorAll('input[data-change]').forEach(cb => { const ch = r.proposal.changes[+cb.dataset.change]; if (cb.checked && !ch.applied) { Coach.applyChange(db, ch); ch.applied = true; n++; } });
-      save(); render(); toast(n ? `Đã áp dụng ${n} thay đổi vào giáo án` : 'Không có mục nào được chọn');
+      save(); render(); toast(n ? tr('coach.appliedToast', { n }) : tr('coach.noneSelected'));
     },
   };
+
   function addPicked(e) {
     const t = top(); if (!e) return;
     if (t.mode === 'workout') {
@@ -1232,6 +2044,7 @@
       const tgt = (db.templates.find(x => x.id === w.templateId) || { items: [] }).items.find(i => i.exerciseId === e.id);
       const it = L.newItem(db, e, tgt);
       w.items.push(it);
+      ui.dock = null;
       save(); back();
       setTimeout(() => { const el = document.getElementById('it-' + it.id); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 120);
     } else {
@@ -1240,7 +2053,8 @@
       save(); back();
     }
   }
-  // Pull the last 30 days from Health Connect. Automatic runs are throttled to once an hour.
+
+  // Pull the last 30 days from Health Connect. Automatic runs are throttled.
   async function healthSync(manual) {
     if (!window.HealthSync || !HealthSync.isNative() || ui.hcBusy) return;
     if (!db.settings.hcConnected) { if (miOn()) await miSync(manual); return; }
@@ -1251,7 +2065,6 @@
     }
     ui.hcBusy = true; if (manual) render();
     try {
-      // 90 days on first sync, and once more when the stored detail format changes (v2: sleep stages, hourly HR/steps, workout HR)
       const firstSync = !(db.health && db.health.lastSync) || (db.health.v || 1) < 3;
       const { raw, errors } = await HealthSync.fetchAll(firstSync ? 90 : 30);
       const r = L.ingestHealth(db, raw);
@@ -1273,7 +2086,8 @@
     render();
   }
   document.addEventListener('focusout', () => { if (ui.renderAfterBlur) { ui.renderAfterBlur = false; setTimeout(() => { const a = document.activeElement; if (!(a && a.matches && a.matches('input,textarea,select'))) render(); }, 50); } });
-  // Mi Fitness cloud: full data straight from the Xiaomi account (sleep score/stages, resting HR, all-day HR, watch workouts)
+
+  // Mi Fitness cloud: full data straight from the Xiaomi account
   async function miSync(manual) {
     if (!miOn() || ui.miBusy) return;
     const H = db.health;
@@ -1345,6 +2159,18 @@
     else if (d.dumbbells !== undefined) { db.settings.dumbbells = t.value.split(/[;,\s]+/).map(x => L.num(x.replace(',', '.'))).filter(v => v > 0).sort((a, b) => a - b); save(); }
     else if (d.prof) { db.profile[d.prof] = d.prof === 'sex' ? t.value : L.num(t.value); save(); }
     else if (d.nut) { db.nutrition[d.nut] = L.num(t.value); save(); }
+    else if (d.mtarget) {
+      db.settings.muscleTargets = db.settings.muscleTargets || {};
+      const def = (GymTools && GymTools.DEFAULT_MUSCLE_TARGETS[d.mtarget]) || { min: 8, max: 14 };
+      const cur = db.settings.muscleTargets[d.mtarget] || { min: def.min, max: def.max };
+      const obj = Array.isArray(cur) ? { min: cur[0], max: cur[1] } : Object.assign({}, cur);
+      const val = L.num(t.value);
+      if (val !== null && val >= 0) { obj[d.bound] = val; db.settings.muscleTargets[d.mtarget] = obj; save(); }
+    }
+    else if (t.id === 'plateTargetKg') {
+      const v = L.num(t.value);
+      if (v !== null && v >= 0) ui.plate.kg = v;
+    }
     else if (t.id === 'libQ') { ui.libQ = t.value; $('#libList').innerHTML = libraryList(); }
     else if (t.id === 'pickQ') { ui.pickQ = t.value; $('#pickList').innerHTML = pickList(); }
   });
@@ -1352,13 +2178,14 @@
     const t = e.target, d = t.dataset, k = t.dataset.setting;
     if (k) { db.settings[k] = t.type === 'checkbox' ? t.checked : Number(t.value); save(); }
     if (d && (d.prof || d.nut)) render();
+    if (t.id === 'plateTargetKg') render();
     if (t.id === 'aiProv') { const p = Coach.PRESETS[t.value]; $('#aiUrl').value = p.baseUrl; $('#aiModel').value = p.model; }
   });
   // select-all on focus makes overwriting numbers one tap
-  document.addEventListener('focusin', e => { if (e.target.matches('.sets input, .dval input')) setTimeout(() => e.target.select(), 0); });
+  document.addEventListener('focusin', e => { if (e.target.matches('.sets input, .dval input, #plateTargetKg')) setTimeout(() => e.target.select(), 0); });
   // Enter on a set row jumps to the next input
   document.addEventListener('keydown', e => {
-    if (e.key === 'Enter' && e.target.matches('.dval input')) { e.preventDefault(); e.target.blur(); return; }
+    if (e.key === 'Enter' && e.target.matches('.dval input, #plateTargetKg')) { e.preventDefault(); e.target.blur(); return; }
     if (e.key !== 'Enter' || !e.target.matches('.sets input')) return;
     e.preventDefault();
     const all = [...document.querySelectorAll('.sets input')];
@@ -1380,14 +2207,52 @@
         const n = r.db.workouts.filter(w => w.status === 'done').length;
         if (!confirm(`File có ${n} buổi. THAY THẾ toàn bộ dữ liệu hiện tại (${L.finished(db).length} buổi)?`)) return;
         db = L.mergeSeed(r.db, SEED);
+        if (CatalogPro) for (const e of db.exercises) CatalogPro.enrichExercise(e);
+        invalidateExMap();
+        applyTheme(db.settings.theme || 'dark');
+        applyLang(db.settings.lang || 'vi');
         closeAllPages();
       } else {
         const added = L.mergeWorkouts(db, r.workouts);
         alert(`Đã nhập ${added} buổi từ file v4 cũ${r.drafts ? ` (gồm ${r.drafts} nháp chưa xác nhận, có ghi "nháp v4")` : ''}.${r.warnings.length ? '\n\nCảnh báo:\n' + r.warnings.join('\n') : ''}${added < r.workouts.length ? `\n${r.workouts.length - added} buổi đã có sẵn nên bỏ qua.` : ''}`);
       }
-      save(); Store.flush(); render(); toast('Nhập xong');
+      save(); Store.flush(); render(); toast(tr('common.saved'));
     } catch (e) { alert('Không nhập được: ' + e.message); }
   });
+  $('#csvWorkoutFile').addEventListener('change', async ev => {
+    const f = ev.target.files && ev.target.files[0]; ev.target.value = '';
+    if (!f || !GymTools) return;
+    try {
+      const rawText = await f.text();
+      // Dry-run against a lightweight copy to show preview before mutating db
+      const previewDb = { exercises: L.clone(db.exercises), workouts: [], body: [], health: { days: {}, sessions: [] } };
+      const res = GymTools.importExternalWorkoutCSV(rawText, previewDb, { unit: ui.csvUnit === 'auto' ? undefined : ui.csvUnit });
+      if (!res.workouts.length) { toast(tr('csvImport.emptyErr')); return; }
+      ui.csvPreview = {
+        rawText,
+        format: res.format,
+        workouts: res.workouts,
+        setsCount: res.setsCount,
+        newExCount: res.createdExercises.length,
+        warnings: res.warnings,
+      };
+      if (!top() || top().type !== 'csvImport') open({ type: 'csvImport' });
+      else render();
+    } catch (e) { alert((e && e.message) || String(e)); }
+  });
+  $('#csvHealthFile').addEventListener('change', async ev => {
+    const f = ev.target.files && ev.target.files[0]; ev.target.value = '';
+    if (!f || !GymTools) return;
+    try {
+      const rawText = await f.text();
+      const r = GymTools.importExternalHealthCSV(rawText, db);
+      save(); Store.flush(); render();
+      toast(isEn()
+        ? `Imported ${r.daysUpdated} health days (${r.format})`
+        : `Đã nhập ${r.daysUpdated} ngày sức khoẻ (${r.format}): ${r.sleepDays} đêm ngủ · ${r.weightDays} cân nặng · ${r.stepDays} bước`);
+    } catch (e) { alert((e && e.message) || String(e)); }
+  });
+
   window.addEventListener('store-error', () => toast('⚠️ Không lưu được vào bộ nhớ máy — hãy sao lưu JSON ngay!'));
   window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; if (ui.tab === 'today' && !top()) render(); });
   window.addEventListener('appinstalled', () => { installEvt = null; Store.persist().then(p => { persisted = p; }); render(); });
@@ -1410,9 +2275,10 @@
     }, { passive: true });
   })();
 
-  // Android back button / back gesture: close the open page, then return to Today, then minimise (never kill the app mid-workout)
+  // Android back button / back gesture
   function handleBack() {
     if (document.querySelector('.toast')) $('#toast-root').innerHTML = '';
+    if (ui.hudMode) { ui.hudMode = false; document.body.classList.remove('hud-mode'); render(); return; }
     if (ui.stack.length) { back(); return; }
     if (ui.tab !== 'today') { ui.tab = 'today'; window.scrollTo(0, 0); render(); return; }
     const App = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
@@ -1421,22 +2287,48 @@
 
   // ---------- boot ----------
   async function boot() {
+    // Expand SEED with CatalogPro (239 total exercises + biomechanical metadata) BEFORE seedDB/mergeSeed
+    if (CatalogPro && CatalogPro.install) CatalogPro.install(SEED);
+
     let saved = null;
     try { saved = await Store.load(); aiKey = (await Store.get('aiKey')) || ''; miSession = (await Store.get('miSession')) || null; }
     catch (e) { $('#app').innerHTML = `<div class="notice" style="margin-top:20px">Không mở được bộ nhớ của trình duyệt (${esc(e.message)}). Đừng dùng tab ẩn danh.</div>`; return; }
+
+    const isBrandNew = !saved;
     db = saved ? L.mergeSeed(L.normalizeDB(saved), SEED) : L.seedDB(SEED);
+    if (CatalogPro) for (const e of db.exercises) CatalogPro.enrichExercise(e);
+    invalidateExMap();
+
+    // Zero-Regression Contract: Existing installs without an explicit saved `settings.lang` keep Vietnamese ('vi')
+    if (saved && !(saved.settings && saved.settings.lang)) {
+      db.settings.lang = 'vi';
+    }
+    applyTheme(db.settings.theme || 'dark');
+    applyLang(db.settings.lang || 'vi');
+
     const mig = L.migrateProgramV2(db, self.PROGRAM_V1, self.PROGRAM_V2);
     if (mig.templates.length || mig.kgFixed) setTimeout(() => toast(`Đã cập nhật giáo án v2${mig.templates.length ? ' (' + mig.templates.length + ' buổi)' : ''}${mig.kgFixed ? ' · quy ' + mig.kgFixed + ' hiệp về kg/quả' : ''}`), 600);
+
+    // Protect existing installs (workouts, programV2, body, watch sync, or dumbbells) from auto-onboarding
+    if (saved && ((saved.migrations && saved.migrations.programV2) || (ProgramsPro && ProgramsPro.isExistingInstall(db)))) {
+      db.settings.onboardingDone = true;
+    }
+
     history.replaceState({ depth: 0 }, '');
     const act = activeWorkout();
     render();
-    if (act) { open({ type: 'workout', id: act.id }); }
+    if (act) {
+      open({ type: 'workout', id: act.id });
+    } else if (isBrandNew && ProgramsPro && ProgramsPro.shouldShowOnboarding(db)) {
+      ui.onbState = ProgramsPro.defaultOnboardingState(db);
+      open({ type: 'onboarding' });
+    }
     save();
     Store.snapshotDaily(db, L.localDate()).catch(() => {});
     persisted = await Store.persist();
     const native = window.HealthSync && HealthSync.isNative();
     if (native) {
-      persisted = true; // app storage is not evicted like browser storage
+      persisted = true;
       const App = window.Capacitor.Plugins.App;
       if (App) {
         App.addListener('backButton', handleBack);

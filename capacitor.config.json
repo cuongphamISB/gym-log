@@ -5,5 +5,10 @@
   "android": {
     "backgroundColor": "#0a0c0f",
     "webContentsDebuggingEnabled": false
+  },
+  "ios": {
+    "backgroundColor": "#0a0c0f",
+    "contentInset": "never",
+    "preferredContentMode": "mobile"
   }
 }

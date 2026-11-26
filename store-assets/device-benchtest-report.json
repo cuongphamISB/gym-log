@@ -1,0 +1,238 @@
+{
+  "app": "Gym Log PWA / Android v2.0.0",
+  "generatedAt": "2026-11-26T02:06:57.955Z",
+  "startedAt": "2026-11-26T02:05:37.709Z",
+  "totalDurationMs": 80245,
+  "playwrightSource": "C:\\Users\\Admin\\Anzi app\\gatero-web.wave5\\node_modules\\playwright",
+  "summary": {
+    "devicesTested": 6,
+    "devicesPassed": 6,
+    "devicesFailed": 0,
+    "totalAssertions": 181,
+    "passedAssertions": 181,
+    "totalConsoleErrors": 0,
+    "totalPageErrors": 0,
+    "totalHorizontalOverflows": 0,
+    "totalUiGlitches": 0,
+    "allPassed": true
+  },
+  "uiGlitchesFound": [],
+  "devices": [
+    {
+      "device": "iphone-se",
+      "name": "iPhone SE",
+      "viewport": "320x568",
+      "dpr": 2,
+      "passed": true,
+      "durationMs": 20384,
+      "metrics": {
+        "consoleErrors": 0,
+        "pageErrors": 0,
+        "failedRequests": 0,
+        "overflowStagesChecked": 25,
+        "horizontalOverflowCount": 0,
+        "uiGlitchesCount": 0,
+        "programsCount": 10,
+        "exercisesCount": 238,
+        "warmupSetsGenerated": 3,
+        "csvImportedWorkouts": 2,
+        "shareCardPng": {
+          "filename": "GymLog_20261126_share.png",
+          "width": 1080,
+          "height": 1350,
+          "bytes": 366566
+        },
+        "responsiveChrome": {
+          "navWidth": 320,
+          "navHeight": 60,
+          "sideDisplay": "none",
+          "sideWidth": 0,
+          "dashCols": "none"
+        }
+      },
+      "uiGlitches": [],
+      "assertionsPassed": 29,
+      "assertionsTotal": 29
+    },
+    {
+      "device": "iphone-15-pro",
+      "name": "iPhone 15 Pro",
+      "viewport": "390x844",
+      "dpr": 3,
+      "passed": true,
+      "durationMs": 16535,
+      "metrics": {
+        "consoleErrors": 0,
+        "pageErrors": 0,
+        "failedRequests": 0,
+        "overflowStagesChecked": 25,
+        "horizontalOverflowCount": 0,
+        "uiGlitchesCount": 0,
+        "programsCount": 10,
+        "exercisesCount": 238,
+        "warmupSetsGenerated": 3,
+        "csvImportedWorkouts": 2,
+        "shareCardPng": {
+          "filename": "GymLog_20261126_share.png",
+          "width": 1080,
+          "height": 1350,
+          "bytes": 366566
+        },
+        "responsiveChrome": {
+          "navWidth": 390,
+          "navHeight": 65,
+          "sideDisplay": "none",
+          "sideWidth": 0,
+          "dashCols": "none"
+        }
+      },
+      "uiGlitches": [],
+      "assertionsPassed": 29,
+      "assertionsTotal": 29
+    },
+    {
+      "device": "xiaomi-14-ultra",
+      "name": "Xiaomi 14 Ultra / Pixel",
+      "viewport": "412x915",
+      "dpr": 3,
+      "passed": true,
+      "durationMs": 16529,
+      "metrics": {
+        "consoleErrors": 0,
+        "pageErrors": 0,
+        "failedRequests": 0,
+        "overflowStagesChecked": 25,
+        "horizontalOverflowCount": 0,
+        "uiGlitchesCount": 0,
+        "programsCount": 10,
+        "exercisesCount": 238,
+        "warmupSetsGenerated": 3,
+        "csvImportedWorkouts": 2,
+        "shareCardPng": {
+          "filename": "GymLog_20261126_share.png",
+          "width": 1080,
+          "height": 1350,
+          "bytes": 366566
+        },
+        "responsiveChrome": {
+          "navWidth": 412,
+          "navHeight": 65,
+          "sideDisplay": "none",
+          "sideWidth": 0,
+          "dashCols": "none"
+        }
+      },
+      "uiGlitches": [],
+      "assertionsPassed": 29,
+      "assertionsTotal": 29
+    },
+    {
+      "device": "galaxy-z-fold-ipad-mini",
+      "name": "Galaxy Z Fold / iPad Mini",
+      "viewport": "768x1024",
+      "dpr": 2,
+      "passed": true,
+      "durationMs": 7283,
+      "metrics": {
+        "consoleErrors": 0,
+        "pageErrors": 0,
+        "failedRequests": 0,
+        "overflowStagesChecked": 25,
+        "horizontalOverflowCount": 0,
+        "uiGlitchesCount": 0,
+        "programsCount": 10,
+        "exercisesCount": 238,
+        "warmupSetsGenerated": 3,
+        "csvImportedWorkouts": 2,
+        "shareCardPng": {
+          "filename": "GymLog_20261126_share.png",
+          "width": 1080,
+          "height": 1350,
+          "bytes": 366566
+        },
+        "responsiveChrome": {
+          "navWidth": 88,
+          "navHeight": 1024,
+          "sideDisplay": "none",
+          "sideWidth": 0,
+          "dashCols": "302px 302px"
+        }
+      },
+      "uiGlitches": [],
+      "assertionsPassed": 31,
+      "assertionsTotal": 31
+    },
+    {
+      "device": "landscape-gym-stand-hud",
+      "name": "Landscape Gym Stand HUD",
+      "viewport": "844x390",
+      "dpr": 2,
+      "passed": true,
+      "durationMs": 11387,
+      "metrics": {
+        "consoleErrors": 0,
+        "pageErrors": 0,
+        "failedRequests": 0,
+        "overflowStagesChecked": 25,
+        "horizontalOverflowCount": 0,
+        "uiGlitchesCount": 0,
+        "programsCount": 10,
+        "exercisesCount": 238,
+        "warmupSetsGenerated": 3,
+        "csvImportedWorkouts": 2,
+        "shareCardPng": {
+          "filename": "GymLog_20261126_share.png",
+          "width": 1080,
+          "height": 1350,
+          "bytes": 366566
+        },
+        "responsiveChrome": {
+          "navWidth": 88,
+          "navHeight": 390,
+          "sideDisplay": "none",
+          "sideWidth": 0,
+          "dashCols": "340px 340px"
+        }
+      },
+      "uiGlitches": [],
+      "assertionsPassed": 31,
+      "assertionsTotal": 31
+    },
+    {
+      "device": "desktop-3-pane",
+      "name": "Desktop 3-Pane",
+      "viewport": "1440x900",
+      "dpr": 1,
+      "passed": true,
+      "durationMs": 7663,
+      "metrics": {
+        "consoleErrors": 0,
+        "pageErrors": 0,
+        "failedRequests": 0,
+        "overflowStagesChecked": 25,
+        "horizontalOverflowCount": 0,
+        "uiGlitchesCount": 0,
+        "programsCount": 10,
+        "exercisesCount": 238,
+        "warmupSetsGenerated": 3,
+        "csvImportedWorkouts": 2,
+        "shareCardPng": {
+          "filename": "GymLog_20261126_share.png",
+          "width": 1080,
+          "height": 1350,
+          "bytes": 366566
+        },
+        "responsiveChrome": {
+          "navWidth": 96,
+          "navHeight": 900,
+          "sideDisplay": "flex",
+          "sideWidth": 346,
+          "dashCols": "505.344px 397.062px"
+        }
+      },
+      "uiGlitches": [],
+      "assertionsPassed": 32,
+      "assertionsTotal": 32
+    }
+  ]
+}
