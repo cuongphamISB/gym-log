@@ -114,36 +114,39 @@ function buildDemoSeedEvaluateFn() {
     db.settings.stepGoal = 8000;
     db.settings.hcConnected = true;
     db.settings.onboardingDone = true;
-    db.settings.theme = 'dark';
-    db.settings.lang = mode === 'active-workout-en' ? 'en' : 'vi';
+    db.settings.theme = String(mode || '').includes('oled') ? 'oled' : 'dark';
+    db.settings.lang = String(mode || '').endsWith('-en') ? 'en' : 'vi';
     db.settings.autoRest = true;
     db.settings.lastBackupAt = new Date().toISOString();
     db.nutrition = { goal: 'bulk', proteinPerKg: 2.0, days: {} };
 
-    // 10 weeks of realistic progressive overload workouts (3 sessions / week)
-    const tplIds = ['strength-a', 'strength-b', 'strength-c'];
+    // 16 weeks of realistic progressive overload workouts (3-4 sessions / week) for full 16-week grid & muscle tiers
+    const tplIds = ['strength-a', 'strength-b', 'strength-c', 'outdoor'];
     const exMap = L.byId(db.exercises);
     let sessionIdx = 0;
 
-    for (let wk = 10; wk >= 0; wk--) {
+    for (let wk = 15; wk >= 0; wk--) {
       const ws = L.addDays(L.weekStart(today), -wk * 7);
-      const offsets = [0, 2, 4]; // Mon, Wed, Fri
+      const offsets = wk % 2 === 0 ? [0, 2, 4] : [0, 2, 4, 5]; // Mon, Wed, Fri (+ Sat outdoor on odd weeks)
       for (let k = 0; k < offsets.length; k++) {
         const d = L.addDays(ws, offsets[k]);
         if (d >= today) continue;
         const tpl = db.templates.find(t => t.id === tplIds[k]) || db.templates[0];
         if (!tpl) continue;
-        const prog = Math.floor(sessionIdx / 3); // +2.5 kg progression across mesocycle
+        const prog = Math.floor(sessionIdx / 4); // +2.5 kg progression across mesocycle
         const startT = new Date(L.parseDate(d).getTime() + 5.5 * 3600e3); // 17:30
         const durMin = 48 + (sessionIdx % 4) * 4;
         const endT = new Date(startT.getTime() + durMin * 60e3);
+        const tplItems = k === 3 ? tpl.items.slice(0, 3) : tpl.items;
 
-        const items = tpl.items.slice(0, 5).map((ti, idx) => {
+        const items = tplItems.map((ti, idx) => {
           const ex = exMap[ti.exerciseId] || { id: ti.exerciseId, name: ti.exerciseId, type: 'weight' };
           const baseKg = idx === 0 ? 20 + Math.min(7.5, prog * 1.25) : idx === 1 ? 22.5 + Math.min(5, prog) : 12.5 + Math.min(5, Math.floor(prog / 2) * 2.5);
           const roundKg = Math.round(baseKg / 2.5) * 2.5;
+          const baseSets = ti.sets || 3;
+          const setCount = k === 3 ? 2 : (wk === 0 || sessionIdx % 3 === 0) && idx < 3 ? baseSets + 1 : baseSets;
           const sets = [];
-          for (let s = 0; s < (ti.sets || 3); s++) {
+          for (let s = 0; s < setCount; s++) {
             const reps = Math.max(ti.repLow || 8, (ti.repHigh || 10) - s + (sessionIdx % 2));
             if (ex.type === 'band') {
               sets.push({ band: '7–11 kg', reps: String(15 - s), rir: String(1 + (s === 0 ? 1 : 0)), done: true, at: startT.toISOString() });
@@ -160,7 +163,7 @@ function buildDemoSeedEvaluateFn() {
             exerciseId: ex.id,
             name: ex.name,
             type: ex.type,
-            target: { sets: ti.sets || 3, repLow: ti.repLow || 8, repHigh: ti.repHigh || 12, rest: ti.rest || 90 },
+            target: { sets: setCount, repLow: ti.repLow || 8, repHigh: ti.repHigh || 12, rest: ti.rest || 90 },
             sets
           };
         });
@@ -326,17 +329,36 @@ function buildDemoSeedEvaluateFn() {
   };
 }
 
-function featureGraphicHTML(lang, iconDataUri, phoneShotDataUri) {
+function featureGraphicHTML(lang, iconDataUri, hook) {
   const isVi = lang === 'vi';
-  const eyebrow = isVi ? 'NHẬT KÝ TẬP GYM OFFLINE · ANDROID & PWA v2.0' : 'OFFLINE WORKOUT TRACKER · ANDROID & PWA v2.0';
-  const title1 = isVi ? 'Ghi hiệp 1 chạm.' : 'One-Tap Set Logger.';
-  const title2 = isVi ? 'Hồi phục từ đồng hồ.' : 'Watch-Synced Readiness.';
+  const eyebrow = isVi ? '100% OFFLINE · KHÔNG TÀI KHOẢN · MIỄN PHÍ' : '100% OFFLINE · NO ACCOUNT · ZERO ADS';
+  const title1 = isVi ? 'Sổ tạ 100% Offline.' : '100% Offline Gym Log.';
+  const title2 = isVi ? 'Heatmap cơ & Hồi phục.' : 'Muscle Map & Readiness.';
   const sub = isVi
-    ? 'Không tài khoản · Không quảng cáo · Superset, tính bánh tạ, 239 bài tập, 10 giáo án & Health Connect ngay trên máy.'
-    : 'No accounts · Zero ads · Supersets, plate calculator, 239 exercises, 10 programs & read-only Health Connect.';
+    ? '239 bài tập · Lưới nhiệt 16 tuần · Điểm hồi phục Watch · Không gói thuê bao.'
+    : '239 exercises · 16-week grid · Watch readiness · No subscriptions ever.';
   const pills = isVi
-    ? ['✓ Thanh ghi 1 chạm', '⚡ Superset & Bánh tạ', '♥ Giấc ngủ & SpO2', '📊 239 bài · 10 giáo án']
-    : ['✓ 1-Tap Logging Dock', '⚡ Supersets & Plates', '♥ Sleep & SpO2 Sync', '📊 239 Lifts · 10 Programs'];
+    ? ['✓ 239 bài · 10 giáo án', '⚡ Ghi hiệp 1 chạm', '♥ Health Connect']
+    : ['✓ 239 Lifts · 10 Programs', '⚡ 1-Tap Logger', '♥ Watch Sync'];
+
+  const r = hook.readiness || { score: 95, sleepH: 7.6, spo2: 97, restHr: 55 };
+  const readyLabel = isVi ? 'Tốt' : 'Optimal';
+  const streakLabel = isVi ? `Chuỗi ${hook.streakWeeks} tuần` : `${hook.streakWeeks}-wk streak`;
+  const workoutsLabel = isVi ? `${hook.totalWorkouts} buổi tập` : `${hook.totalWorkouts} workouts`;
+  const setsLabel = isVi ? `${hook.totalHardSets} hiệp` : `${hook.totalHardSets} sets`;
+  const targetFooter = isVi
+    ? `${hook.inBandCount}/${hook.muscleCount} nhóm cơ đạt ngưỡng`
+    : `${hook.inBandCount}/${hook.muscleCount} muscles on target`;
+
+  const topBarsHtml = (hook.topMuscles || []).slice(0, 3).map(m => {
+    const pct = Math.min(100, Math.round((m.sets / Math.max(m.max, 1)) * 100));
+    const col = m.status === 'in_band' ? '#d4ff3a' : m.status === 'above' ? '#7cb8ff' : '#ffb627';
+    return `<div class="mb-row">
+      <span class="mb-name">${m.label}</span>
+      <div class="mb-track"><div class="mb-fill" style="width:${pct}%;background:${col}"></div></div>
+      <span class="mb-val">${m.sets}<small>/${m.min}–${m.max}</small></span>
+    </div>`;
+  }).join('');
 
   return `<!doctype html>
 <html lang="${lang}">
@@ -344,30 +366,61 @@ function featureGraphicHTML(lang, iconDataUri, phoneShotDataUri) {
 <meta charset="utf-8">
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
-  html,body{width:1024px;height:500px;overflow:hidden;background:#0a0c0f;color:#eef1f5;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",sans-serif}
-  .canvas{position:relative;width:1024px;height:500px;display:flex;align-items:center;justify-content:space-between;padding:44px 54px;background:
-    radial-gradient(640px 420px at 82% 52%, rgba(212,255,58,.18), transparent 70%),
-    radial-gradient(500px 340px at 14% 12%, rgba(61,220,151,.10), transparent 70%),
-    linear-gradient(135deg, #0a0c0f 0%, #11161d 55%, #161d10 100%)}
-  .grid-bg{position:absolute;inset:0;background-image:linear-gradient(rgba(255,255,255,.028) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.028) 1px,transparent 1px);background-size:32px 32px;mask-image:radial-gradient(circle at 75% 50%,#000 20%,transparent 85%)}
-  .left{position:relative;z-index:2;max-width:575px}
-  .brand{display:flex;align-items:center;gap:14px;margin-bottom:18px}
-  .brand img{width:54px;height:54px;border-radius:15px;box-shadow:0 10px 26px rgba(0,0,0,.5);border:1px solid rgba(255,255,255,.12)}
+  html,body{width:1024px;height:500px;overflow:hidden;background:#000000;color:#f4f7fb;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",sans-serif}
+  .canvas{position:relative;width:1024px;height:500px;display:flex;align-items:center;justify-content:space-between;padding:28px 40px;background:
+    radial-gradient(560px 420px at 82% 52%, rgba(212,255,58,.15), transparent 72%),
+    radial-gradient(420px 320px at 56% 24%, rgba(61,220,151,.10), transparent 70%),
+    #000000}
+  .grid-bg{position:absolute;inset:0;background-image:linear-gradient(rgba(255,255,255,.025) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.025) 1px,transparent 1px);background-size:28px 28px;mask-image:radial-gradient(circle at 74% 50%,#000 18%,transparent 82%)}
+  .left{position:relative;z-index:2;width:444px}
+  .brand{display:flex;align-items:center;gap:13px;margin-bottom:18px}
+  .brand img{width:50px;height:50px;border-radius:14px;box-shadow:0 10px 26px rgba(0,0,0,.7);border:1px solid rgba(255,255,255,.14)}
   .brand-txt b{display:block;font-size:22px;font-weight:850;letter-spacing:-.5px}
-  .brand-txt span{display:block;font-size:11px;font-weight:750;letter-spacing:1.5px;color:#d4ff3a;margin-top:2px}
-  h1{font-size:44px;line-height:1.08;font-weight:900;letter-spacing:-1.3px;margin-bottom:14px}
+  .brand-txt span{display:block;font-size:10.5px;font-weight:800;letter-spacing:1.3px;color:#d4ff3a;margin-top:2px}
+  h1{font-size:35px;line-height:1.12;font-weight:900;letter-spacing:-1px;margin-bottom:14px}
   h1 em{font-style:normal;color:#d4ff3a;display:block}
-  .sub{font-size:16px;line-height:1.45;color:#a3acb9;max-width:530px;margin-bottom:22px}
-  .pills{display:flex;flex-wrap:wrap;gap:9px}
-  .pill{padding:8px 14px;border-radius:999px;background:rgba(26,30,37,.92);border:1px solid #2d3440;font-size:13px;font-weight:700;color:#eef1f5}
+  .sub{font-size:15px;line-height:1.48;color:#adb6c4;max-width:426px;margin-bottom:22px}
+  .pills{display:flex;flex-wrap:wrap;gap:8px}
+  .pill{padding:7px 12px;border-radius:999px;background:#0a0d12;border:1px solid #232a36;font-size:12.5px;font-weight:700;color:#eef1f5;white-space:nowrap}
   .pill:first-child{background:rgba(212,255,58,.14);border-color:rgba(212,255,58,.45);color:#d4ff3a}
-  .right{position:relative;z-index:2;width:320px;height:500px;display:flex;align-items:center;justify-content:center}
-  .phone{width:262px;height:466px;border-radius:32px;padding:9px;background:linear-gradient(160deg,#2c3340,#14181f);box-shadow:0 28px 60px rgba(0,0,0,.72),0 0 0 1px rgba(212,255,58,.25);transform:rotate(-4deg) translateY(8px)}
-  .phone-in{width:100%;height:100%;border-radius:24px;overflow:hidden;background:#0a0c0f}
-  .phone-in img{width:100%;height:100%;object-fit:cover;object-position:top center;display:block}
-  .float-badge{position:absolute;left:-32px;bottom:48px;background:#13161b;border:1px solid rgba(61,220,151,.45);border-radius:16px;padding:10px 14px;box-shadow:0 16px 34px rgba(0,0,0,.6)}
-  .float-badge small{display:block;font-size:10.5px;text-transform:uppercase;letter-spacing:1px;color:#8d95a3;font-weight:700}
-  .float-badge b{font-size:18px;color:#3ddc97;font-weight:850}
+  .right{position:relative;z-index:2;width:484px;height:444px;display:grid;grid-template-columns:224px 246px;gap:14px;align-items:stretch}
+  .bento-left{display:flex;flex-direction:column;gap:12px;justify-content:space-between}
+  .oled-card{background:#06080b;border:1px solid #1e2531;border-radius:18px;padding:13px 14px;box-shadow:0 16px 36px rgba(0,0,0,.75)}
+  .ready-card{border-color:rgba(61,220,151,.36);background:linear-gradient(165deg,rgba(61,220,151,.09) 0%,#06080b 55%)}
+  .card-top{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:8px}
+  .ey{font-size:9.5px;font-weight:800;letter-spacing:.9px;text-transform:uppercase;color:#8e97a6;white-space:nowrap}
+  .tag-ok{padding:2px 8px;border-radius:999px;font-size:10px;font-weight:800;background:rgba(61,220,151,.16);color:#3ddc97;border:1px solid rgba(61,220,151,.35);white-space:nowrap}
+  .tag-acc{padding:2px 7px;border-radius:999px;font-size:9.5px;font-weight:800;background:rgba(212,255,58,.14);color:#d4ff3a;border:1px solid rgba(212,255,58,.35);white-space:nowrap}
+  .ready-score{display:flex;align-items:baseline;gap:4px;margin-bottom:10px}
+  .ready-score b{font-size:38px;line-height:1;font-weight:900;letter-spacing:-1.5px;color:#3ddc97;font-variant-numeric:tabular-nums}
+  .ready-score span{font-size:14px;font-weight:700;color:#8e97a6}
+  .ready-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding-top:8px;border-top:1px solid #1a202b}
+  .ready-stats small{display:block;font-size:9.5px;color:#8e97a6;font-weight:600}
+  .ready-stats b{font-size:12.5px;font-weight:800;color:#eef1f5;font-variant-numeric:tabular-nums}
+  .heat-card{flex:1;display:flex;flex-direction:column;justify-content:space-between;border-color:rgba(212,255,58,.24)}
+  .heat{display:grid;grid-auto-flow:column;grid-template-rows:repeat(7,1fr);gap:2.8px;width:100%;margin:auto 0}
+  .heat i{display:block;aspect-ratio:1;border-radius:2.5px;background:#151922}
+  .heat i.l1{background:#5d7a14}.heat i.l2{background:#9cc61f}.heat i.l3{background:#d4ff3a}
+  .heat i.today{outline:1.5px solid #f4f7fb;outline-offset:-1px}
+  .heat i.future{background:transparent}
+  .heat-foot{display:flex;align-items:center;justify-content:space-between;font-size:10px;color:#8e97a6;margin-top:8px}
+  .heat-foot b{color:#d4ff3a;font-weight:700}
+  .heat-leg{display:flex;align-items:center;gap:3px}
+  .heat-leg span{display:inline-block;width:7px;height:7px;border-radius:2px}
+  .phone-shell{background:#06080b;border-radius:26px;padding:11px 12px;border:1px solid rgba(212,255,58,.32);box-shadow:0 24px 52px rgba(0,0,0,.85),0 0 0 3px #0d1016;display:flex;flex-direction:column;justify-content:space-between}
+  .phone-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:4px}
+  .phone-head b{font-size:11px;letter-spacing:.9px;text-transform:uppercase;color:#eef1f5;font-weight:800}
+  .phone-head span{font-size:11px;font-weight:800;color:#d4ff3a;font-variant-numeric:tabular-nums}
+  .bmap-wrap{flex:1;min-height:0;display:flex;align-items:center;justify-content:center}
+  .bmap-wrap svg.body-map{width:100%;height:auto;max-height:262px;display:block}
+  .mb-list{display:flex;flex-direction:column;gap:5px;margin-top:6px;padding-top:7px;border-top:1px solid #1a202b}
+  .mb-row{display:grid;grid-template-columns:56px 1fr 50px;align-items:center;gap:6px;font-size:10px}
+  .mb-name{color:#cfd5de;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .mb-track{height:6px;border-radius:999px;background:#151922;overflow:hidden}
+  .mb-fill{height:100%;border-radius:999px}
+  .mb-val{text-align:right;font-weight:800;color:#eef1f5;font-variant-numeric:tabular-nums}
+  .mb-val small{color:#6d7685;font-weight:600}
+  .phone-foot{margin-top:5px;font-size:10px;color:#3ddc97;font-weight:700;text-align:center}
 </style>
 </head>
 <body>
@@ -386,10 +439,39 @@ function featureGraphicHTML(lang, iconDataUri, phoneShotDataUri) {
       <div class="pills">${pills.map(p => `<span class="pill">${p}</span>`).join('')}</div>
     </div>
     <div class="right">
-      <div class="phone"><div class="phone-in"><img src="${phoneShotDataUri}" alt="App preview"></div></div>
-      <div class="float-badge">
-        <small>${isVi ? 'Kỷ lục mới' : 'New PR Detected'}</small>
-        <b>🏆 e1RM 36,7 kg</b>
+      <div class="bento-left">
+        <div class="oled-card ready-card">
+          <div class="card-top">
+            <span class="ey">${isVi ? 'HỒI PHỤC HÔM NAY' : 'MORNING READINESS'}</span>
+            <span class="tag-ok">${readyLabel}</span>
+          </div>
+          <div class="ready-score"><b>${r.score}</b><span>/100</span></div>
+          <div class="ready-stats">
+            <div><small>${isVi ? 'Ngủ' : 'Sleep'}</small><b>${r.sleepH}h</b></div>
+            <div><small>SpO2</small><b>${r.spo2}%</b></div>
+            <div><small>${isVi ? 'Nhịp nghỉ' : 'Rest HR'}</small><b>${r.restHr}</b></div>
+          </div>
+        </div>
+        <div class="oled-card heat-card">
+          <div class="card-top">
+            <span class="ey">${isVi ? 'LỊCH NHIỆT 16 TUẦN' : '16-WEEK CONSISTENCY'}</span>
+            <span class="tag-acc">${streakLabel}</span>
+          </div>
+          <div class="heat">${hook.heatCellsHtml}</div>
+          <div class="heat-foot">
+            <b>${workoutsLabel}</b>
+            <span class="heat-leg">${isVi ? 'Ít' : 'Less'} <span style="background:#151922"></span><span style="background:#5d7a14"></span><span style="background:#9cc61f"></span><span style="background:#d4ff3a"></span> ${isVi ? 'Nhiều' : 'More'}</span>
+          </div>
+        </div>
+      </div>
+      <div class="phone-shell">
+        <div class="phone-head">
+          <b>${isVi ? 'Heatmap nhóm cơ' : 'Muscle Heatmap'}</b>
+          <span>${setsLabel}</span>
+        </div>
+        <div class="bmap-wrap">${hook.bodyMapSvg}</div>
+        <div class="mb-list">${topBarsHtml}</div>
+        <div class="phone-foot">${targetFooter}</div>
       </div>
     </div>
   </div>
@@ -535,6 +617,8 @@ async function main() {
     const seedFn = buildDemoSeedEvaluateFn();
 
     // ---- 1. Phone Screenshots: 432x768 @ 2.5x = exact 1080x1920 (matches flagship ~412-432px CSS width) ----
+    let hookViData = null;
+    let hookEnData = null;
     {
       const ctx = await browser.newContext({
         viewport: { width: 432, height: 768 },
@@ -546,13 +630,125 @@ async function main() {
       await ctx.addInitScript(standaloneInitScript);
       const page = await ctx.newPage();
 
+      // Capture Phone 01 (Dark OLED 1-Second Visual Hook: Readiness + 16-Week Grid + Body Muscle Heatmap)
       await page.goto(baseUrl + '/', { waitUntil: 'networkidle' });
-      await page.evaluate(seedFn, 'standard');
+      await page.evaluate(seedFn, 'oled');
       await page.reload({ waitUntil: 'networkidle' });
       await page.waitForTimeout(250);
 
-      // Phone 01: Today + Morning Readiness + Week Strip + Nutrition
+      const extractHookData = async () => {
+        await page.click('#nav button[data-tab="progress"]');
+        await page.waitForTimeout(180);
+        const data = await page.evaluate(async () => {
+          const db = await window.Store.get('db');
+          const today = window.L.localDate();
+          const lang = (db && db.settings && db.settings.lang) === 'en' ? 'en' : 'vi';
+          const rd2 = window.GymTools.computeReadinessV2(db, today);
+          const mp = window.GymTools.muscleTargetProgress(db, today);
+          const heatEl = document.querySelector('#app .heat');
+          const bmapEl = document.querySelector('#app svg.body-map');
+          const labelsEn = (window.BodyMap && window.BodyMap.LABELS_EN) || {};
+          const topMuscles = [...mp.muscles]
+            .sort((a, b) => b.sets - a.sets)
+            .slice(0, 4)
+            .map(m => ({
+              muscle: m.muscle,
+              label: lang === 'en' ? (labelsEn[m.muscle] || m.muscle) : m.muscle,
+              sets: m.sets,
+              min: m.min,
+              max: m.max,
+              status: m.status
+            }));
+          return {
+            readiness: {
+              score: rd2 ? rd2.score : 95,
+              level: rd2 ? rd2.level : 'good',
+              sleepH: (rd2 && rd2.metrics && rd2.metrics.sleepH) || 7.6,
+              spo2: (rd2 && rd2.metrics && rd2.metrics.spo2) || 97,
+              restHr: (rd2 && rd2.metrics && rd2.metrics.hrValue) || 55,
+              hrDelta: (rd2 && rd2.metrics && rd2.metrics.hrDelta) ?? 0
+            },
+            streakWeeks: window.L.streakWeeks(db),
+            totalWorkouts: window.L.finished(db).length,
+            totalHardSets: mp.totalHardSets,
+            inBandCount: mp.inBandCount + mp.aboveCount,
+            muscleCount: mp.muscles.length,
+            topMuscles,
+            heatCellsHtml: heatEl ? heatEl.innerHTML : '',
+            bodyMapSvg: bmapEl ? bmapEl.outerHTML : ''
+          };
+        });
+        return data;
+      };
+
+      hookViData = await extractHookData();
+
+      // Switch back to Today tab and compose the genuine 3-card Dark OLED Hero screen
+      await page.click('#nav button[data-tab="today"]');
+      await page.waitForTimeout(160);
+      await page.addStyleTag({
+        content: `
+          #app { padding-top: 2px !important; padding-bottom: 58px !important; }
+          .topbar { padding: 6px 0 6px !important; }
+          .topbar h1 { font-size: 23px !important; }
+          .hero-hook-card { background: #06080b; border: 1px solid #1c212b; border-radius: 16px; padding: 9px 12px; margin: 0 0 8px; }
+          .hero-ready { border-color: rgba(61,220,151,.36); background: linear-gradient(165deg, rgba(61,220,151,.08) 0%, #06080b 58%); }
+          .hero-heat { border-color: rgba(212,255,58,.24); }
+          .hero-heat .heat { max-width: 286px; margin: 0 auto; gap: 3px; }
+          .hero-map { border-color: rgba(212,255,58,.28); padding-bottom: 8px; margin-bottom: 0 !important; }
+          .hero-map svg.body-map { max-height: 266px !important; width: auto !important; max-width: 100% !important; margin: 0 auto !important; display: block !important; }
+          .hook-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+          .hook-h .ey { font-size: 10.5px; letter-spacing: 1px; text-transform: uppercase; color: #8e97a6; font-weight: 800; }
+        `
+      });
+      await page.evaluate(d => {
+        const app = document.getElementById('app');
+        const topbar = app.querySelector('.topbar');
+        const topbarHtml = topbar ? topbar.outerHTML : '';
+        const deltaStr = (d.readiness.hrDelta >= 0 ? '+' : '') + d.readiness.hrDelta;
+        app.innerHTML = `${topbarHtml}
+          <div class="hero-hook-card hero-ready">
+            <div class="between" style="gap:8px;align-items:center">
+              <div class="row" style="gap:8px">
+                <span class="badge" style="background:var(--ok);color:#050608;font-size:13.5px;padding:4px 10px;font-weight:900">${d.readiness.score}/100</span>
+                <b style="color:var(--ok);font-size:17px">Tốt · Sẵn sàng</b>
+              </div>
+              <span class="badge acc" style="font-size:10.5px">100% OFFLINE</span>
+            </div>
+            <div class="grid3" style="margin-top:8px">
+              <div><div class="tiny muted">Ngủ</div><b class="num">${d.readiness.sleepH}h</b></div>
+              <div><div class="tiny muted">SpO2</div><b class="num">${d.readiness.spo2}%</b></div>
+              <div><div class="tiny muted">Nhịp nghỉ</div><b class="num">${d.readiness.restHr} (${deltaStr})</b></div>
+            </div>
+          </div>
+          <div class="hero-hook-card hero-heat">
+            <div class="hook-h">
+              <span class="ey">Lịch nhiệt 16 tuần</span>
+              <span class="badge acc num">${d.totalWorkouts} buổi · chuỗi ${d.streakWeeks} tuần</span>
+            </div>
+            <div class="heat">${d.heatCellsHtml}</div>
+            <div class="between tiny dim" style="margin-top:6px">
+              <span>16 tuần trước</span>
+              <span>ít ▢ <span style="color:#5d7a14">■</span> <span style="color:#9cc61f">■</span> <span style="color:var(--acc)">■</span> nhiều</span>
+              <span>hôm nay</span>
+            </div>
+          </div>
+          <div class="hero-hook-card hero-map">
+            <div class="hook-h">
+              <span class="ey">Heatmap nhóm cơ tuần này</span>
+              <span class="badge ok num">${d.totalHardSets} hiệp · ${d.inBandCount}/${d.muscleCount} đạt ngưỡng</span>
+            </div>
+            ${d.bodyMapSvg}
+          </div>`;
+        window.scrollTo(0, 0);
+      }, hookViData);
+      await page.waitForTimeout(160);
       await page.screenshot({ path: path.join(OUT_DIR, 'phone-01-today-readiness.png') });
+
+      // Reload clean 'standard' dark mode for remaining phone screenshots (no leaked showcase styles)
+      await page.evaluate(seedFn, 'standard');
+      await page.reload({ waitUntil: 'networkidle' });
+      await page.waitForTimeout(220);
 
       // Phone 03: Health Tab -> Sleep Hypnogram & Score
       await page.click('#nav button[data-tab="health"]');
@@ -587,33 +783,21 @@ async function main() {
       await page.waitForTimeout(140);
       await page.screenshot({ path: path.join(OUT_DIR, 'phone-02-workout-dock.png') });
 
-      // Also capture English active workout preview for feature-graphic-en.png
-      await page.evaluate(seedFn, 'active-workout-en');
+      // Extract EN hook data for feature-graphic-en.png
+      await page.evaluate(seedFn, 'oled-en');
       await page.reload({ waitUntil: 'networkidle' });
-      await page.waitForTimeout(220);
-      await page.evaluate(() => {
-        const tickBtn = document.querySelector('[data-act="dockTick"]');
-        if (tickBtn) tickBtn.click();
-        const dockBtn = document.querySelector('[data-act="dockRir"][data-v="2"]');
-        if (dockBtn && !dockBtn.classList.contains('on')) dockBtn.click();
-        const pg = document.querySelector('#page-root > .page');
-        if (pg) pg.scrollTop = 0;
-        window.scrollTo(0, 0);
-      });
-      await page.waitForTimeout(120);
-      var shotWorkoutEnBuf = await page.screenshot();
+      await page.waitForTimeout(200);
+      hookEnData = await extractHookData();
 
       await ctx.close();
     }
 
     const iconUri = toDataUri(path.join(ROOT, 'icons', 'icon-512.png'));
-    const shotWorkoutUri = toDataUri(path.join(OUT_DIR, 'phone-02-workout-dock.png'));
-    const shotWorkoutEnUri = `data:image/png;base64,${shotWorkoutEnBuf.toString('base64')}`;
 
     // ---- 2. Feature Graphics: exact 1024x500 (VI & EN) ----
     {
-      extraRoutes['/__feature_vi.html'] = { body: featureGraphicHTML('vi', iconUri, shotWorkoutUri) };
-      extraRoutes['/__feature_en.html'] = { body: featureGraphicHTML('en', iconUri, shotWorkoutEnUri) };
+      extraRoutes['/__feature_vi.html'] = { body: featureGraphicHTML('vi', iconUri, hookViData) };
+      extraRoutes['/__feature_en.html'] = { body: featureGraphicHTML('en', iconUri, hookEnData) };
 
       const ctx = await browser.newContext({
         viewport: { width: 1024, height: 500 },

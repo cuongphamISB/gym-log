@@ -1,8 +1,8 @@
 {
   "app": "Gym Log PWA / Android v2.0.0",
-  "generatedAt": "2026-11-26T02:06:57.955Z",
-  "startedAt": "2026-11-26T02:05:37.709Z",
-  "totalDurationMs": 80245,
+  "generatedAt": "2026-11-26T03:08:30.319Z",
+  "startedAt": "2026-11-26T03:07:06.276Z",
+  "totalDurationMs": 84042,
   "playwrightSource": "C:\\Users\\Admin\\Anzi app\\gatero-web.wave5\\node_modules\\playwright",
   "summary": {
     "devicesTested": 6,
@@ -24,7 +24,7 @@
       "viewport": "320x568",
       "dpr": 2,
       "passed": true,
-      "durationMs": 20384,
+      "durationMs": 19586,
       "metrics": {
         "consoleErrors": 0,
         "pageErrors": 0,
@@ -60,7 +60,7 @@
       "viewport": "390x844",
       "dpr": 3,
       "passed": true,
-      "durationMs": 16535,
+      "durationMs": 17559,
       "metrics": {
         "consoleErrors": 0,
         "pageErrors": 0,
@@ -96,7 +96,7 @@
       "viewport": "412x915",
       "dpr": 3,
       "passed": true,
-      "durationMs": 16529,
+      "durationMs": 17892,
       "metrics": {
         "consoleErrors": 0,
         "pageErrors": 0,
@@ -132,7 +132,7 @@
       "viewport": "768x1024",
       "dpr": 2,
       "passed": true,
-      "durationMs": 7283,
+      "durationMs": 7894,
       "metrics": {
         "consoleErrors": 0,
         "pageErrors": 0,
@@ -168,7 +168,7 @@
       "viewport": "844x390",
       "dpr": 2,
       "passed": true,
-      "durationMs": 11387,
+      "durationMs": 12216,
       "metrics": {
         "consoleErrors": 0,
         "pageErrors": 0,
@@ -204,7 +204,7 @@
       "viewport": "1440x900",
       "dpr": 1,
       "passed": true,
-      "durationMs": 7663,
+      "durationMs": 8449,
       "metrics": {
         "consoleErrors": 0,
         "pageErrors": 0,

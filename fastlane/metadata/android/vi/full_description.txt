@@ -1,24 +1,26 @@
-Gym Log là sổ tay tập luyện offline gọn nhẹ dành cho người tập tạ tại phòng gym hoặc tại nhà. Mở app là ghi hiệp ngay. Không cần tạo tài khoản, không quảng cáo, không theo dõi hành vi, toàn bộ dữ liệu nằm trên thiết bị của bạn.
+100% Offline · Không tài khoản · 239 bài tập · Heatmap cơ thể · Đồng bộ Watch. Miễn phí hoàn toàn, không quảng cáo, không gói thuê bao hằng tháng.
 
-GHI HIỆP 1 CHẠM & ĐỒNG HỒ NGHỈ
-• Thanh ghi hiệp nhanh (1-tap dock): chỉnh mức tạ, số reps, RIR và hoàn thành hiệp chỉ bằng một ngón tay.
-• Hỗ trợ đầy đủ kiểu bài: tạ đơn/tạ đòn, tập từng bên (A/B), bodyweight (+kg), dây kháng lực, giữ thời gian và cardio.
-• Hiển thị kết quả buổi trước ngay cạnh từng hiệp kèm gợi ý tăng tiến kép (double progression) theo đúng bước tạ bạn có.
-• Đồng hồ nghỉ tự động chạy sau mỗi hiệp, giữ sáng màn hình khi đang tập, báo âm thanh và rung khi hết giờ nghỉ.
-• Tự động phát hiện kỷ lục cá nhân (PR): e1RM ước tính, mức tạ nặng nhất và số reps cao nhất.
+Gym Log là sổ tay tập luyện offline gọn nhẹ dành cho người tập tạ tại phòng gym hoặc tại nhà. Mở app là ghi hiệp ngay, toàn bộ dữ liệu nằm trên thiết bị của bạn.
 
-THEO DÕI TIẾN BỘ & DINH DƯỠNG
-• Thống kê số hiệp hiệu quả mỗi tuần theo từng nhóm cơ, biểu đồ e1RM từng bài và lịch nhiệt (heatmap) 16 tuần.
-• Ghi nhanh calo và protein hằng ngày với danh sách món quen thuộc 1 chạm.
-• Tự tính mục tiêu năng lượng (tăng cơ, giữ cân, giảm mỡ) dựa trên BMR/TDEE và xu hướng cân nặng 21 ngày.
+HEATMAP CƠ THỂ & LƯỚI 16 TUẦN
+• Bản đồ giải phẫu cơ mặt trước và mặt sau (10 nhóm cơ) tô màu theo mức độ tập luyện hằng tuần, giúp bạn nhận ra nhóm cơ còn thiếu chỉ trong 1 giây.
+• Lưới nhiệt (heatmap) 16 tuần hiển thị sắc độ đậm nhạt theo khối lượng tập, giữ nhịp đều đặn mà không xóa sạch chuỗi khi bạn nghỉ 1 ngày.
+• Thống kê số hiệp nặng mỗi tuần so với ngưỡng tối ưu, biểu đồ e1RM từng bài và cân nặng.
 
-SỨC KHOẺ & HỒI PHỤC (HEALTH CONNECT - CHỈ ĐỌC)
-• Kết nối tuỳ chọn với Android Health Connect để đọc giấc ngủ (kèm giai đoạn ngủ sâu, nông, REM), nhịp tim, nhịp tim nghỉ, HRV, bước chân, calo tiêu hao, cân nặng và buổi tập từ đồng hồ thông minh.
-• Tính điểm sẵn sàng tập luyện mỗi sáng và gợi ý phiên bản buổi tập nhẹ hơn khi thiếu ngủ.
-• Chỉ đọc dữ liệu để hiển thị trên máy và ghép nhịp tim/calo với buổi tập bạn ghi. App không ghi đè vào Health Connect và không tải dữ liệu lên máy chủ.
+ĐIỂM SẴN SÀNG TẬP LUYỆN (READINESS 0–100) & ĐỒNG BỘ WATCH
+• Tùy chọn đọc dữ liệu từ Android Health Connect (chỉ đọc) hoặc đồng bộ Xiaomi Mi Fitness: giấc ngủ (ngủ sâu, nông, REM), nhịp tim nghỉ 28 ngày, HRV, SpO2, nhịp thở, bước chân, calo tiêu hao, cân nặng và buổi tập đồng hồ.
+• Tính điểm sẵn sàng tập luyện mỗi sáng (0–100) và gợi ý phiên bản buổi tập nhẹ hơn khi thiếu ngủ hoặc hồi phục thấp.
+• Chỉ đọc để hiển thị trên máy và ghép nhịp tim vào buổi tập bạn ghi. App không ghi đè dữ liệu và không tải lên máy chủ.
 
-DỮ LIỆU THUỘC VỀ BẠN
-• Hoạt động hoàn toàn offline trên điện thoại, máy tính bảng và trình duyệt (PWA).
-• Xuất file CSV chi tiết từng hiệp hoặc CSV tổng hợp theo ngày để phân tích bằng Excel, Google Sheets hay Python.
-• Sao lưu và khôi phục toàn bộ nhật ký qua file JSON bất kỳ lúc nào.
-• Tuỳ chọn AI Coach (dùng API key riêng của bạn): phân tích 6 tuần tập gần nhất và đề xuất điều chỉnh giáo án khi bạn chủ động bấm gửi.
+GHI HIỆP 1 CHẠM & THƯ VIỆN 239 BÀI TẬP
+• Thanh ghi hiệp 1 chạm (1-tap dock): chỉnh mức tạ (hỗ trợ kg/quả tạ đơn), số reps, RIR và hoàn thành hiệp bằng một ngón tay.
+• Hỗ trợ superset A1/A2, máy tính bánh tạ IPF/Spinlock, tự tạo set khởi động và gợi ý tăng tiến kép theo đúng bộ tạ bạn có.
+• Đồng hồ nghỉ tự động giữ sáng màn hình, báo âm thanh và rung khi hết giờ nghỉ, kèm chế độ Gym Stand HUD ngang màn hình.
+• Tự động phát hiện kỷ lục cá nhân (PR): e1RM ước tính, mức tạ nặng nhất và số reps cao nhất, hỗ trợ xuất ảnh PR 1080×1350.
+• Thư viện 239 bài tập kèm 10 giáo án mẫu và đổi bài tương đương 1 chạm.
+
+DINH DƯỠNG & DỮ LIỆU THUỘC VỀ BẠN
+• Ghi nhanh calo và protein hằng ngày với danh sách món quen thuộc 1 chạm, tự chỉnh mục tiêu TDEE theo xu hướng cân nặng 10–21 ngày.
+• Xuất CSV chi tiết từng hiệp (30 cột) và CSV tổng hợp theo ngày (15 cột) để phân tích trên Excel, Google Sheets hoặc Python.
+• Sao lưu và khôi phục toàn bộ qua file JSON bất kỳ lúc nào; hỗ trợ nhập lịch sử từ Strong, Hevy, FitNotes và Garmin CSV.
+• Tùy chọn AI Coach (dùng API key riêng của bạn): phân tích 6 tuần tập gần nhất và đề xuất chỉnh giáo án khi bạn chủ động bấm gửi.

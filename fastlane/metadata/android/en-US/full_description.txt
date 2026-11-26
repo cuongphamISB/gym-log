@@ -1,23 +1,26 @@
-Gym Log is a fast, offline-first workout tracker built for lifters training at the gym or at home. Open the app and log your sets right away. There are no accounts, no cloud servers, no ads, and no analytics trackers. Every workout stays on your device.
+100% Offline · No Account · 239 Exercises · Body Heatmap · Watch Sync. Free forever with zero subscriptions, zero ads, and zero cloud tracking.
 
-ONE-TAP SET LOGGING & REST TIMER
-• One-tap logging dock: adjust weight, reps, and RIR, then complete your set with one thumb.
-• Supports barbells and dumbbells, unilateral (left/right) lifts, weighted bodyweight, resistance bands, timed holds, and cardio.
-• Shows your previous session numbers inline with automatic double-progression suggestions matched to your available dumbbell increments.
+Gym Log is a fast, offline-first workout tracker built for lifters training at the gym or at home. Open the app and log your sets right away—every workout stays on your device.
+
+BODY MUSCLE HEATMAP & 16-WEEK CONSISTENCY GRID
+• Front and back anatomical muscle heatmap across 10 muscle groups shaded by weekly hypertrophy target bands, so you spot undertrained muscles in one second.
+• 16-week GitHub-style consistency grid with intensity shading rewards showing up without resetting your progress to zero for taking a rest day.
+• Weekly hard-set targets per muscle group, per-exercise e1RM trend charts, and body-weight tracking.
+
+MORNING READINESS (0–100) & WATCH SYNC (READ-ONLY)
+• Optional read-only Android Health Connect integration (and Xiaomi Mi Fitness direct sync) reads sleep duration and sleep stages (deep, light, REM), 28-day resting heart rate baseline, HRV, SpO2, respiratory rate, daily steps, calories burned, body weight, and smartwatch workouts.
+• Calculates daily training readiness (0–100) and offers a one-tap deloaded session option on low-recovery days.
+• Strictly read-only: health data never leaves your device and is never written back or sold.
+
+1-TAP SET LOGGING & 239-EXERCISE LIBRARY
+• One-tap logging dock: adjust weight (including per-dumbbell increments), reps, and RIR, then complete your set with one thumb.
+• Supports A1/A2 supersets, IPF/Spinlock plate calculator, progressive warm-up generator, inline double-progression cues, and landscape Gym Stand HUD.
 • Automatic rest timer with screen wake lock, audio cues, and haptic alerts between sets.
-• Instant personal record (PR) detection for estimated 1RM (Epley), heaviest load, and rep PRs.
+• Instant personal record (PR) detection for estimated 1RM (Epley), heaviest load, and rep PRs, plus 1080×1350 shareable PR cards.
+• 239-exercise biomechanical library with 10 evidence-based programs and one-tap equivalent exercise swaps.
 
-PROGRESS, VOLUME & NUTRITION
-• Track weekly hard sets per muscle group, 16-week consistency heatmaps, and per-exercise e1RM trend charts.
-• Quick daily calorie and protein logging with one-tap favorite meals.
-• Dynamic calorie and macro targets for lean bulk, maintenance, or cut based on BMR/TDEE and 21-day body-weight trends.
-
-READINESS & HEALTH CONNECT (READ-ONLY)
-• Optional Android Health Connect integration reads sleep duration and sleep stages (deep, light, REM), heart rate, resting heart rate, HRV, daily steps, calories burned, body weight, and smartwatch workouts.
-• Calculates daily training readiness and offers a one-tap deloaded session option on low-recovery days.
-• Strictly read-only: Health Connect data never leaves your device and is never written back or sold.
-
-YOUR DATA, ZERO LOCK-IN
-• Works 100% offline across Android phones, tablets, Windows, and mobile web (PWA).
-• Export clean per-set CSVs and daily health/nutrition CSVs for Excel, Google Sheets, or Python/pandas, plus full JSON backups and daily local snapshots.
+NUTRITION AUTO-TUNE & ZERO LOCK-IN
+• Quick daily calorie and protein logging with one-tap favorite meals, plus BMR/TDEE targets tuned from 10-day/21-day body-weight trends.
+• Export clean 30-column per-set CSVs and 15-column daily health/nutrition CSVs for Excel, Google Sheets, or Python/pandas, plus full JSON backups.
+• Import workout or health CSVs from Strong, Hevy, FitNotes, and Garmin.
 • Optional bring-your-own-key (BYOK) AI Coach reviews your last 6 weeks of training only when you explicitly tap to send a summary.
