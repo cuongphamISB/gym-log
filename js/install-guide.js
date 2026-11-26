@@ -202,12 +202,14 @@
     }
 
     return `<div class="notice info" data-ig-banner="desktop">` +
-      `<div class="between" style="gap:10px;flex-wrap:wrap">` +
-      `<span><b>Cài Gym Log</b> ra màn hình chính để chạy offline, hoặc tải bản Android APK có Health Connect.</span>` +
-      `<div class="row" style="gap:8px">` +
+      `<div class="between" style="align-items:flex-start;gap:10px">` +
+      `<div class="grow"><span><b>Cài Gym Log</b> ra màn hình chính để chạy offline, hoặc tải bản Android APK có Health Connect.</span>` +
+      `<div class="row wrap" style="margin-top:9px;gap:8px">` +
       `${env.canPromptInstall ? '<button class="btn sm pri" data-ig-action="pwa-prompt">Cài đặt ngay</button>' : ''}` +
       `<button class="btn sm" data-ig-action="open-sheet">Hướng dẫn iOS / Android</button>` +
-      `</div></div></div>`;
+      `</div></div>` +
+      `<button class="iconbtn" style="width:44px;height:44px;border-radius:11px" data-ig-action="dismiss" aria-label="Ẩn">${ICONS.close}</button>` +
+      `</div></div>`;
   }
 
   function sheetHTML(opts = {}) {

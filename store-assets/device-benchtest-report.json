@@ -1,15 +1,15 @@
 {
   "app": "Gym Log PWA / Android v2.0.0",
-  "generatedAt": "2026-11-26T13:28:22.872Z",
-  "startedAt": "2026-11-26T13:26:05.570Z",
-  "totalDurationMs": 137301,
+  "generatedAt": "2026-11-26T14:26:16.682Z",
+  "startedAt": "2026-11-26T14:24:11.625Z",
+  "totalDurationMs": 125056,
   "playwrightSource": "C:\\Users\\Admin\\Anzi app\\gatero-web.wave5\\node_modules\\playwright",
   "summary": {
     "devicesTested": 8,
     "devicesPassed": 8,
     "devicesFailed": 0,
-    "totalAssertions": 274,
-    "passedAssertions": 274,
+    "totalAssertions": 295,
+    "passedAssertions": 295,
     "totalConsoleErrors": 0,
     "totalPageErrors": 0,
     "totalHorizontalOverflows": 0,
@@ -24,7 +24,7 @@
       "viewport": "320x568",
       "dpr": 2,
       "passed": true,
-      "durationMs": 23011,
+      "durationMs": 22339,
       "metrics": {
         "consoleErrors": 0,
         "pageErrors": 0,
@@ -51,8 +51,8 @@
         }
       },
       "uiGlitches": [],
-      "assertionsPassed": 32,
-      "assertionsTotal": 32
+      "assertionsPassed": 33,
+      "assertionsTotal": 33
     },
     {
       "device": "compact-mobile-360",
@@ -60,7 +60,7 @@
       "viewport": "360x800",
       "dpr": 2,
       "passed": true,
-      "durationMs": 20716,
+      "durationMs": 19871,
       "metrics": {
         "consoleErrors": 0,
         "pageErrors": 0,
@@ -87,8 +87,8 @@
         }
       },
       "uiGlitches": [],
-      "assertionsPassed": 38,
-      "assertionsTotal": 38
+      "assertionsPassed": 46,
+      "assertionsTotal": 46
     },
     {
       "device": "iphone-15-pro",
@@ -96,7 +96,7 @@
       "viewport": "390x844",
       "dpr": 3,
       "passed": true,
-      "durationMs": 19946,
+      "durationMs": 18643,
       "metrics": {
         "consoleErrors": 0,
         "pageErrors": 0,
@@ -123,8 +123,8 @@
         }
       },
       "uiGlitches": [],
-      "assertionsPassed": 32,
-      "assertionsTotal": 32
+      "assertionsPassed": 33,
+      "assertionsTotal": 33
     },
     {
       "device": "xiaomi-14-ultra",
@@ -132,7 +132,7 @@
       "viewport": "412x915",
       "dpr": 3,
       "passed": true,
-      "durationMs": 20626,
+      "durationMs": 18538,
       "metrics": {
         "consoleErrors": 0,
         "pageErrors": 0,
@@ -159,8 +159,8 @@
         }
       },
       "uiGlitches": [],
-      "assertionsPassed": 32,
-      "assertionsTotal": 32
+      "assertionsPassed": 33,
+      "assertionsTotal": 33
     },
     {
       "device": "galaxy-z-fold-ipad-mini",
@@ -168,7 +168,7 @@
       "viewport": "768x1024",
       "dpr": 2,
       "passed": true,
-      "durationMs": 12591,
+      "durationMs": 9522,
       "metrics": {
         "consoleErrors": 0,
         "pageErrors": 0,
@@ -195,8 +195,8 @@
         }
       },
       "uiGlitches": [],
-      "assertionsPassed": 34,
-      "assertionsTotal": 34
+      "assertionsPassed": 35,
+      "assertionsTotal": 35
     },
     {
       "device": "landscape-gym-stand-hud",
@@ -204,7 +204,7 @@
       "viewport": "844x390",
       "dpr": 2,
       "passed": true,
-      "durationMs": 15307,
+      "durationMs": 13453,
       "metrics": {
         "consoleErrors": 0,
         "pageErrors": 0,
@@ -231,8 +231,8 @@
         }
       },
       "uiGlitches": [],
-      "assertionsPassed": 34,
-      "assertionsTotal": 34
+      "assertionsPassed": 35,
+      "assertionsTotal": 35
     },
     {
       "device": "desktop-1280",
@@ -240,7 +240,7 @@
       "viewport": "1280x800",
       "dpr": 1,
       "passed": true,
-      "durationMs": 13601,
+      "durationMs": 12096,
       "metrics": {
         "consoleErrors": 0,
         "pageErrors": 0,
@@ -267,8 +267,8 @@
         }
       },
       "uiGlitches": [],
-      "assertionsPassed": 36,
-      "assertionsTotal": 36
+      "assertionsPassed": 40,
+      "assertionsTotal": 40
     },
     {
       "device": "desktop-3-pane",
@@ -276,7 +276,7 @@
       "viewport": "1440x900",
       "dpr": 1,
       "passed": true,
-      "durationMs": 10816,
+      "durationMs": 10083,
       "metrics": {
         "consoleErrors": 0,
         "pageErrors": 0,
@@ -303,8 +303,8 @@
         }
       },
       "uiGlitches": [],
-      "assertionsPassed": 36,
-      "assertionsTotal": 36
+      "assertionsPassed": 40,
+      "assertionsTotal": 40
     }
   ]
 }

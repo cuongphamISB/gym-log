@@ -162,6 +162,7 @@
     const t = top();
     const isModal = !!(pageEl && t && MODAL_PAGE_TYPES.has(t.type));
     document.body.classList.toggle('has-modal-page', isModal || igOpen);
+    document.body.classList.toggle('has-page', !!pageEl);
 
     if (igOpen) {
       setBgIsolated(appEl, true);
@@ -342,7 +343,11 @@
   }
   if (typeof window !== 'undefined' && window.matchMedia) {
     const mq = window.matchMedia('(min-width: 1180px)');
-    if (mq.addEventListener) mq.addEventListener('change', () => { if (db) renderSidePanel(); });
+    if (mq.addEventListener) mq.addEventListener('change', () => {
+      if (!db) return;
+      if (ui.tab === 'today' && !top()) render();
+      else renderSidePanel();
+    });
     const mqTab = window.matchMedia('(min-width: 768px)');
     if (mqTab.addEventListener) mqTab.addEventListener('change', () => { if (db) syncModalIsolation(); });
   }
@@ -447,13 +452,14 @@
     leftCol += `<button class="tpl" data-act="start" data-tpl=""><span class="mark">+</span><b>${esc(tr('today.freestyle'))}</b><span class="tiny muted">${esc(tr('today.freestyleSub'))}</span></button></div>`;
 
     let rightCol = nutritionCard(today);
-    if (GymTools && BodyMap) {
+    const hasDesktopSidePanel = typeof window !== 'undefined' && window.innerWidth >= 1180;
+    if (GymTools && BodyMap && !hasDesktopSidePanel) {
       const mp = GymTools.muscleTargetProgress(db, today);
       const hv = {}, tg = {};
       for (const m of mp.muscles) { hv[m.muscle] = m.sets; tg[m.muscle] = m.min; }
       const topDef = mp.deficits.slice(0, 3).map(d => `${mName(d.muscle)} −${d.deficit}`).join(' · ');
-      rightCol += `<div class="section-t"><h2>${esc(tr('progress.muscleMap'))}</h2><button data-act="tab" data-tab="progress">${esc(tr('today.details'))}</button></div>
-        <div class="card">${BodyMap.renderSVG({ mode: 'heatmap', heatVolumes: hv, targets: tg, lang: curLang() })}
+      rightCol += `<div class="section-t today-bodymap-head"><h2>${esc(tr('progress.muscleMap'))}</h2><button data-act="tab" data-tab="progress">${esc(tr('today.details'))}</button></div>
+        <div class="card today-bodymap-card">${BodyMap.renderSVG({ mode: 'heatmap', heatVolumes: hv, targets: tg, lang: curLang() })}
         <div class="between small" style="margin-top:10px"><span class="muted">${mp.inBandCount + mp.aboveCount}/${mp.muscles.length} ${isEn() ? 'muscles on target' : 'nhóm cơ đạt ngưỡng'}</span><b class="num">${mp.totalHardSets} ${esc(tr('history.sets'))}</b></div>
         ${topDef ? `<p class="tiny muted" style="margin:6px 0 0">${isEn() ? 'Focus next: ' : 'Ưu tiên bù: '}${esc(topDef)}</p>` : ''}</div>`;
     }
@@ -913,14 +919,19 @@
     const v = L.num(kg) || 0;
     if (isAssistedItem(it)) {
       const step = Math.max(db.settings.kgStep || 2.5, 2.5);
-      return Math.max(0, L.round1(v + dir * step));
+      return Math.max(0, L.round1(Math.abs(v) + dir * step));
     }
     const owned = isDbItem(it) && it.type !== 'bodyweight' ? L.ownedDumbbells(db) : [];
     if (owned.length) {
       if (dir > 0) { const up = owned.find(k => k > v); return up !== undefined ? up : v; }
       const dn = owned.filter(k => k < v); return dn.length ? dn[dn.length - 1] : 0;
     }
-    const step = it.type === 'bodyweight' ? 2.5 : (db.settings.kgStep || 1);
+    const ex = it && exMap()[it.exerciseId];
+    const isCommercial = it.type === 'bodyweight'
+      || (ex && (ex.loadMode === 'barbell_total' || ex.loadMode === 'stack' || ex.loadMode === 'bodyweight_plus' || ex.equipment === 'barbell' || ex.equipment === 'machine' || ex.equipment === 'cable'));
+    const step = isCommercial
+      ? (L.num(db.settings.barbellStep) || Math.max(db.settings.kgStep || 2.5, 2.5))
+      : (db.settings.kgStep || 1);
     return Math.max(0, L.round1(v + dir * step));
   }
   function dockInit(w, cur) {
@@ -944,9 +955,12 @@
     if (!GymTools || !it || !(it.type === 'weight' || it.type === 'unilateral') || isAssistedItem(it)) return '';
     const bar = ui.dockPlateBar || barTypeForItem(it);
     const pRes = GymTools.calcPlates(L.num(kgVal) || 0, { bar, db, lang: curLang() });
+    const isSpin = pRes.barType === 'spinlock';
     const perSideTxt = pRes.plateCountsPerSide.length
       ? pRes.plateCountsPerSide.map(g => g.count > 1 ? `${g.count}×${g.kg}` : `${g.kg}`).join(' + ') + (isEn() ? ' kg/side' : ' kg/bên')
-      : (isEn() ? 'Empty bar' : 'Thanh đòn không');
+      : (isSpin
+        ? (isEn() ? `DB handle (${pRes.barKg}kg)` : `Tay cầm DB ${pRes.barKg}kg`)
+        : (isEn() ? 'Empty bar' : 'Thanh đòn không'));
     const barShort = (GymTools.BAR_TYPES && GymTools.BAR_TYPES[pRes.barType] && GymTools.BAR_TYPES[pRes.barType].shortVi) || `${pRes.barKg}kg`;
     const strip = `<button class="dock-plate-strip" id="dockPlateStrip" data-act="toggleDockPlates" aria-expanded="${ui.dockPlatesOpen ? 'true' : 'false'}">
       <span class="dp-lbl">${I.disc}<span class="num">${esc(barShort)} · <b>${esc(perSideTxt)}</b></span></span>
@@ -966,7 +980,7 @@
         <div class="dp-bars">${barBtns}</div>
         <div class="between" style="gap:8px;flex-wrap:wrap">
           <div class="row wrap" style="gap:5px">${badges}</div>
-          <button class="tiny" style="color:var(--acc);font-weight:700;min-height:36px;padding:0 6px" data-act="plates" data-item="${esc(it.id)}">${esc(isEn() ? 'Full Calc ›' : 'Chi tiết ›')}</button>
+          <button class="tiny dp-full-btn" style="color:var(--acc);font-weight:700;padding:0 6px" data-act="plates" data-item="${esc(it.id)}">${esc(isEn() ? 'Full Calc ›' : 'Chi tiết ›')}</button>
         </div>
       </div>
     </div>`;
@@ -989,7 +1003,7 @@
     else if (it.type === 'band') controls = `<div class="dstep"><div class="dval" style="width:100%"><input data-dock="band" maxlength="12" value="${esc(d.band)}" placeholder="${esc(tr('workout.colBand').toLowerCase())}" aria-label="${esc(tr('workout.colBand'))}"><small>${esc(tr('workout.colBand').toLowerCase())}</small></div></div>` + stepper('reps', it.type === 'unilateral' ? tr('workout.colRepsSide') : 'reps', d.reps, 'numeric');
     else controls = stepper('kg', assisted ? (isEn() ? '-kg' : '-kg trợ lực') : (it.type === 'bodyweight' ? '+kg' : isDbItem(it) ? tr('workout.colKgDb') : 'kg'), d.kg, 'decimal') + stepper('reps', it.type === 'unilateral' ? tr('workout.colRepsSide') : 'reps', d.reps, 'numeric');
     const canPlates = (it.type === 'weight' || it.type === 'unilateral') && !assisted;
-    const rir = it.type === 'cardio' ? '' : `<div class="drir"><span class="tiny muted">RIR</span>${[0, 1, 2, 3].map(v => `<button class="${d.rir === v ? 'on' : ''}" data-act="dockRir" data-v="${v}">${v === 3 ? '3+' : v}</button>`).join('')}${canPlates ? `<button class="dock-plate-btn ${ui.dockPlatesOpen ? 'on' : ''}" data-act="toggleDockPlates" aria-label="${esc(tr('plate.title'))}" aria-expanded="${ui.dockPlatesOpen ? 'true' : 'false'}" title="${esc(tr('plate.title'))}">${I.disc}</button>` : '<span></span>'}</div>`;
+    const rir = it.type === 'cardio' ? '' : `<div class="drir"><span class="tiny muted">RIR</span>${[0, 1, 2, 3].map(v => `<button class="${d.rir === v ? 'on' : ''}" data-act="dockRir" data-v="${v}">${v === 3 ? '3+' : v}</button>`).join('')}</div>`;
     const plateBlock = canPlates ? dockPlateBlockHTML(it, d.kg) : '';
     return `<div class="dock">${restRow}
       <div class="dock-head">${lb ? `<span class="ss-badge">${esc(lb.tag)}</span>` : ''}<b class="ellipsis">${esc(exTitle(it))}</b><span class="dock-meta small muted num">${esc(warm ? tr('dock.warmup') : tr('dock.setOf', { n, total }))}${d.lastTxt ? ` · ${esc(tr('dock.prevSet', { val: d.lastTxt }))}` : ''}</span></div>
@@ -1023,7 +1037,10 @@
   function shortSet(s, type, exOrItem) {
     if (!s) return '';
     const n = L.num;
-    if (L.isAssisted(exOrItem)) return `-${n(s.kg) ?? '–'}×${n(s.reps) ?? '–'}`;
+    if (L.isAssisted(exOrItem)) {
+      const ak = n(s.kg);
+      return `-${ak !== null ? Math.abs(ak) : '–'}×${n(s.reps) ?? '–'}`;
+    }
     switch (type) {
       case 'cardio': return [n(s.min) !== null && n(s.min) + '′', n(s.km) !== null && n(s.km) + 'km'].filter(Boolean).join(' ');
       case 'timed': return `${n(s.sec) ?? '–'}s`;
@@ -1560,6 +1577,10 @@
     const s = it.sets[i];
     if (!L.setFilled(s, it.type)) { toast(tr(it.type === 'cardio' ? 'workout.enterCardio' : it.type === 'timed' ? 'workout.enterSec' : 'workout.enterReps')); return false; }
     if (it.type === 'unilateral' && L.num(s.repsB) === null) s.repsB = s.reps;
+    if (isAssistedItem(it)) {
+      const ak = L.num(s.kg);
+      if (ak !== null && ak < 0) s.kg = String(Math.abs(ak));
+    }
     s.done = true; s.at = new Date().toISOString();
     const prs = L.detectPR(db, w, it, s);
     if (prs.length) s.pr = prs.map(p => p.kind); else delete s.pr;
@@ -1766,6 +1787,7 @@
       save();
       if (top() && top().type === 'onboarding') back(); else render();
     },
+    onbApplyTop: b => ACT.applyTrack(b),
     progCat: b => {
       ui.progCat = b.dataset.cat || 'all';
       db._progCat = ui.progCat;
@@ -1892,11 +1914,6 @@
     },
     toggleDockPlates: () => {
       ui.dockPlatesOpen = !ui.dockPlatesOpen;
-      const btn = document.querySelector('[data-act="toggleDockPlates"].dock-plate-btn');
-      if (btn) {
-        btn.classList.toggle('on', ui.dockPlatesOpen);
-        btn.setAttribute('aria-expanded', ui.dockPlatesOpen ? 'true' : 'false');
-      }
       refreshDockPlateStrip();
     },
     dockPlateBar: b => {
@@ -2066,7 +2083,7 @@
       if (!s || s.done) return;
       const assisted = isAssistedItem(it);
       const kgNum = L.num(d.kg);
-      if ((it.type === 'weight' || it.type === 'unilateral') && (assisted ? (kgNum === null || kgNum < 0) : !(kgNum > 0))) {
+      if ((it.type === 'weight' || it.type === 'unilateral') && (assisted ? (kgNum === null) : !(kgNum > 0))) {
         toast(tr('workout.enterKgFirst')); const k = document.querySelector('[data-dock="kg"]'); if (k) { k.focus(); k.select(); } return;
       }
       _lastDockTickAt = now;
@@ -2074,7 +2091,7 @@
       if (it.type === 'cardio') s.min = str(d.min);
       else if (it.type === 'timed') { s.sec = str(d.sec); s.kg = str(d.kg); }
       else if (it.type === 'band') { s.band = d.band || ''; s.reps = str(d.reps); }
-      else { s.kg = str(d.kg); s.reps = str(d.reps); if (it.type === 'unilateral' && (L.num(s.repsB) === null || !s.repsB)) s.repsB = s.reps; }
+      else { s.kg = assisted && kgNum !== null ? String(Math.abs(kgNum)) : str(d.kg); s.reps = str(d.reps); if (it.type === 'unilateral' && (L.num(s.repsB) === null || !s.repsB)) s.repsB = s.reps; }
       if (it.type !== 'cardio') s.rir = d.rir === null || d.rir === undefined ? '' : String(d.rir);
       if (!commitSet(w, it, i)) { _lastDockTickAt = 0; return; }
       ui.lastRir[it.id] = d.rir;

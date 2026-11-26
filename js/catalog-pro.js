@@ -2223,7 +2223,6 @@
     'mach-chest-press': 'Machine_Bench_Press',
     'mach-pec-deck': 'Butterfly',
     'mach-smith-incline': 'Smith_Machine_Incline_Bench_Press',
-    'mach-assisted-pullup': 'Band_Assisted_Pull-Up',
     'mach-triceps-dip': 'Dip_Machine',
     'mach-assisted-dip': 'Dip_Machine',
     'mach-leg-press': 'Leg_Press',
@@ -2235,7 +2234,7 @@
     'mach-standing-calf': 'Standing_Calf_Raises',
     'mach-seated-calf': 'Seated_Calf_Raise',
     'cab-chest-press': 'Cable_Chest_Press',
-    'cab-crossover': 'Cable_Crossover',
+    'cab-mid-fly': 'Cable_Crossover',
     'cab-lat-pulldown': 'Wide-Grip_Lat_Pulldown',
     'cab-seated-row': 'Seated_Cable_Rows',
     'cab-face-pull': 'Face_Pull',
@@ -2293,12 +2292,42 @@
     'mach-lying-leg-curl': ['Lying Leg Curl (Machine)', 'Lying Leg Curl'],
     'mach-pec-deck': ['Pec Deck (Machine)', 'Butterfly (Pec Deck)', 'Chest Fly (Machine)'],
     'mach-lateral-raise': ['Lateral Raise (Machine)', 'Machine Lateral Raise'],
+    'mach-seated-calf': ['Seated Calf Raise', 'Seated Calf Raise (Machine)', 'Calf Raise (Seated)', 'Machine Seated Calf Raise'],
+    'mach-lat-pulldown': ['Lat Pulldown (Machine)', 'Machine Lat Pulldown', 'Wide-Grip Lat Pulldown (Machine)'],
     'cab-lat-pulldown': ['Lat Pulldown (Cable)', 'Wide-Grip Lat Pulldown'],
     'cab-seated-row': ['Seated Row (Cable)', 'Seated Cable Row'],
+    'cab-lateral-raise': ['Lateral Raise (Cable)', 'Cable Lateral Raise', 'Single Arm Cable Lateral Raise', 'One Arm Cable Lateral Raise'],
+    'cab-mid-fly': ['Cable Fly', 'Cable Crossover', 'Chest Fly (Cable)', 'Cable Chest Fly', 'Standing Cable Fly'],
     'cab-rope-pushdown': ['Triceps Pushdown (Cable - Rope)', 'Cable Tricep Pushdown', 'Triceps Pushdown'],
     'cab-face-pull': ['Face Pull (Cable)', 'Face Pull'],
-    'x-pullup': ['Pull Up', 'Pull-Up', 'Pull Up (Bodyweight)', 'Pull-Up (Weighted)'],
-    'x-dip': ['Chest Dip', 'Triceps Dip', 'Parallel Bar Dip', 'Dip (Bodyweight)'],
+    'x-pullup': ['Pull Up', 'Pull-Up', 'Pull Up (Bodyweight)', 'Pull-Up (Weighted)', 'Pull Up (Weighted)'],
+    'x-dip': ['Chest Dip', 'Chest Dip (Weighted)', 'Triceps Dip', 'Triceps Dip (Weighted)', 'Dip (Weighted)', 'Weighted Dip', 'Parallel Bar Dip', 'Dip (Bodyweight)'],
+  };
+
+  // Exact free-exercise-db biomechanical overrides for linked exercises where pattern heuristics diverge.
+  const FEDB_OVERRIDES = {
+    'strength-a-3': { mechanic: 'isolation', force: 'push' },
+    'strength-a-4': { mechanic: 'compound', force: 'pull' },
+    'outdoor-1': { mechanic: 'compound', force: 'pull' },
+    'outdoor-2': { mechanic: 'isolation', force: 'pull' },
+    'outdoor-3': { mechanic: 'isolation', force: 'pull' },
+    'bb-conventional-deadlift': { primary: ['lower back'] },
+    'bb-sumo-deadlift': { primary: ['hamstrings'] },
+    'bb-good-morning': { force: 'push' },
+    'bb-hip-thrust': { force: 'push' },
+    'db-front-raise': { force: 'push' },
+    'mach-pec-deck': { mechanic: 'isolation', force: 'pull' },
+    'mach-assisted-dip': { primary: ['triceps'], secondary: ['chest', 'shoulders'] },
+    'cab-face-pull': { mechanic: 'compound', force: 'pull' },
+    'cab-pallof-press': { mechanic: 'isolation', force: 'pull' },
+    'cab-mid-fly': { mechanic: 'isolation', force: 'push' },
+    'bw-scapular-pullup': { mechanic: 'isolation', primary: ['traps'] },
+    'bw-single-glute-bridge': { mechanic: 'isolation', force: 'push' },
+    'band-good-morning': { force: 'pull' },
+    'kb-windmill': { mechanic: 'compound', force: 'pull' },
+    'kb-halo': { mechanic: 'compound', force: null },
+    'crd-sled-push': { mechanic: 'compound', force: 'push' },
+    'mob-worlds-greatest': { mechanic: null, force: 'static', primary: ['hamstrings'] },
   };
 
   function deriveBiomechanicalMeta(exObj) {
@@ -2330,11 +2359,18 @@
       exObj.loadMode = 'assisted_counterweight';
     }
 
+    const ov = FEDB_OVERRIDES[id] || null;
+
     // 4. Mechanic ('compound' | 'isolation' | null)
-    if (exObj.mechanic === undefined) {
+    if (ov && Object.prototype.hasOwnProperty.call(ov, 'mechanic')) {
+      exObj.mechanic = ov.mechanic;
+    } else if (exObj.mechanic === undefined || !exObj.custom) {
       if (exObj.category === 'cardio' || exObj.category === 'mobility' || exObj.category === 'stretching' || exObj.type === 'info') {
         exObj.mechanic = null;
-      } else if (['shoulder_isolation', 'elbow_flexion', 'elbow_extension', 'knee_isolation', 'hip_isolation', 'calf', 'core_anti_extension', 'core_anti_rotation'].includes(pat) && !/close-grip|dip|diamond/i.test(nameStr)) {
+      } else if (
+        (/\bfly\b|pec deck|butterfly|crossover|pullover|straight[- ]arm|scapular pull|glute bridge/i.test(nameStr) && !/face pull/i.test(nameStr))
+        || (['shoulder_isolation', 'elbow_flexion', 'elbow_extension', 'knee_isolation', 'hip_isolation', 'calf', 'core_anti_extension', 'core_anti_rotation'].includes(pat) && !/close-grip|dip|diamond|dead bug|face pull|windmill|halo/i.test(nameStr))
+      ) {
         exObj.mechanic = 'isolation';
       } else {
         exObj.mechanic = 'compound';
@@ -2342,12 +2378,16 @@
     }
 
     // 5. Force ('push' | 'pull' | 'static' | null)
-    if (exObj.force === undefined) {
+    if (ov && Object.prototype.hasOwnProperty.call(ov, 'force')) {
+      exObj.force = ov.force;
+    } else if (exObj.force === undefined || !exObj.custom) {
       if (exObj.category === 'cardio' || exObj.category === 'mobility' || exObj.category === 'stretching' || exObj.type === 'info') {
         exObj.force = null;
-      } else if (exObj.type === 'timed' || pat === 'carry' || /plank|hollow|hold|dead bug|pallof|wall sit|isometric/i.test(nameStr)) {
+      } else if (exObj.type === 'timed' || pat === 'carry' || /plank|hollow|hold|wall sit|isometric/i.test(nameStr)) {
         exObj.force = 'static';
-      } else if (['horizontal_pull', 'vertical_pull', 'hinge', 'elbow_flexion'].includes(pat) || /leg curl|nordic|shrug|face pull|rear delt|pull-apart|pullover|pull-through/i.test(nameStr)) {
+      } else if (/lateral raise|front raise|hip thrust|glute bridge|good morning|sled push/i.test(nameStr)) {
+        exObj.force = 'push';
+      } else if (/pec deck|butterfly|leg curl|nordic|shrug|face pull|rear delt|pull-apart|pullover|pull-through|dead bug|pallof/i.test(nameStr) || ['horizontal_pull', 'vertical_pull', 'hinge', 'elbow_flexion'].includes(pat)) {
         exObj.force = 'pull';
       } else if (['horizontal_push', 'incline_push', 'vertical_push', 'squat', 'lunge', 'elbow_extension', 'calf', 'knee_isolation', 'hip_isolation'].includes(pat)) {
         exObj.force = 'push';
@@ -2432,12 +2472,21 @@
       }
       exObj.subMuscles = { primary: pri, secondary: sec };
     }
+    if (ov && (ov.primary || ov.secondary)) {
+      const curPri = Array.isArray(exObj.subMuscles && exObj.subMuscles.primary) ? exObj.subMuscles.primary : [];
+      const curSec = Array.isArray(exObj.subMuscles && exObj.subMuscles.secondary) ? exObj.subMuscles.secondary : [];
+      const nextPri = ov.primary ? ov.primary.filter(m => FEDB_MUSCLES.includes(m)) : curPri;
+      const nextSec = ov.secondary
+        ? ov.secondary.filter(m => FEDB_MUSCLES.includes(m) && !nextPri.includes(m))
+        : [...new Set([...curSec, ...curPri.filter(m => !nextPri.includes(m))])].filter(m => FEDB_MUSCLES.includes(m));
+      exObj.subMuscles = { primary: nextPri, secondary: nextSec };
+    }
 
     // 9. Aliases & externalIds: { fedb }
-    if (!Array.isArray(exObj.aliases)) {
-      exObj.aliases = ALIAS_MAP[id] ? ALIAS_MAP[id].slice() : [];
+    if (!Array.isArray(exObj.aliases) || (!exObj.custom && ALIAS_MAP[id])) {
+      exObj.aliases = ALIAS_MAP[id] ? ALIAS_MAP[id].slice() : (Array.isArray(exObj.aliases) ? exObj.aliases : []);
     }
-    if (!exObj.externalIds) {
+    if (!exObj.externalIds || !exObj.custom) {
       exObj.externalIds = { fedb: FEDB_IDS[id] || null };
     }
 

@@ -492,7 +492,11 @@
       nameVi: 'Giãn Cơ Cổ Vai Gáy & Mở Ngực (Desk Mobility)',
       nameEn: 'Neck, Thoracic & Hip-Flexor Desk Mobility',
       type: 'cardio',
-      muscles: ['Mobility'],
+      muscles: [],
+      category: 'mobility',
+      equipment: 'mobility',
+      loadMode: 'bodyweight_plus',
+      movementPattern: 'mobility',
       focus: 'Giải phóng bó cơ ngực bé, gập hông (iliopsoas), mở đốt sống ngực và giảm mỏi cổ vai gáy cho dân văn phòng.',
       dosage: '5–8 phút cuối buổi • thở sâu chậm • RPE 2–3/10.',
       strictMatch: /cổ\s*vai\s*gáy|desk\s*mobility|thoracic\s*mobility/i,
@@ -511,7 +515,11 @@
       nameVi: 'Cardio Zone 2 (Đi bộ dốc / Đạp xe / Chạy nhẹ)',
       nameEn: 'Zone 2 Low-Impact Cardio (Incline Walk / Bike / Easy Jog)',
       type: 'cardio',
-      muscles: ['Cardio'],
+      muscles: [],
+      category: 'cardio',
+      equipment: 'cardio',
+      loadMode: 'bodyweight_plus',
+      movementPattern: 'cardio',
       focus: 'Tăng oxy hoá mỡ và sức bền ty thể ở vùng nhịp tim 60–70% HRmax mà không gây mỏi thần kinh hay mất cơ.',
       dosage: '20–40 phút • nhịp tim 60–70% HRmax (nói chuyện trọn câu thoải mái) • RPE 4–5/10.',
       strictMatch: /\bzone\s*2\b|incline\s*walk|đi\s*bộ\s*dốc/i,
@@ -555,9 +563,63 @@
     'px-zone2-cardio': ['crd-incline-walk', 'crd-zone2-run', 'crd-stationary-bike'],
   };
 
+  const SUPPLEMENTAL_META = {
+    'px-bb-squat':      { equipment: 'barbell',    loadMode: 'barbell_total',   movementPattern: 'squat' },
+    'px-bb-bench':      { equipment: 'barbell',    loadMode: 'barbell_total',   movementPattern: 'horizontal_push' },
+    'px-bb-deadlift':   { equipment: 'barbell',    loadMode: 'barbell_total',   movementPattern: 'hinge' },
+    'px-bb-ohp':        { equipment: 'barbell',    loadMode: 'barbell_total',   movementPattern: 'vertical_push' },
+    'px-bb-row':        { equipment: 'barbell',    loadMode: 'barbell_total',   movementPattern: 'horizontal_pull' },
+    'px-bb-rdl':        { equipment: 'barbell',    loadMode: 'barbell_total',   movementPattern: 'hinge' },
+    'px-hip-thrust':    { equipment: 'barbell',    loadMode: 'barbell_total',   movementPattern: 'hinge' },
+    'px-glute-bridge':  { equipment: 'bodyweight', loadMode: 'bodyweight_plus', movementPattern: 'hip_isolation' },
+    'px-cable-kickback':{ equipment: 'cable',      loadMode: 'stack',           movementPattern: 'hip_isolation' },
+    'px-hip-abduction': { equipment: 'machine',    loadMode: 'stack',           movementPattern: 'hip_isolation' },
+    'px-lat-pulldown':  { equipment: 'cable',      loadMode: 'stack',           movementPattern: 'vertical_pull' },
+    'px-cable-row':     { equipment: 'cable',      loadMode: 'stack',           movementPattern: 'horizontal_pull' },
+    'px-leg-press':     { equipment: 'machine',    loadMode: 'stack',           movementPattern: 'squat' },
+    'px-leg-curl':      { equipment: 'machine',    loadMode: 'stack',           movementPattern: 'knee_isolation' },
+    'px-leg-ext':       { equipment: 'machine',    loadMode: 'stack',           movementPattern: 'knee_isolation' },
+    'px-cable-fly':     { equipment: 'cable',      loadMode: 'stack',           movementPattern: 'horizontal_push' },
+    'px-cable-pushdown':{ equipment: 'cable',      loadMode: 'stack',           movementPattern: 'elbow_extension' },
+    'px-cable-facepull':{ equipment: 'cable',      loadMode: 'stack',           movementPattern: 'shoulder_isolation' },
+    'px-plank':         { equipment: 'bodyweight', loadMode: 'bodyweight_plus', movementPattern: 'core_anti_extension' },
+    'px-pike-pushup':   { equipment: 'bodyweight', loadMode: 'bodyweight_plus', movementPattern: 'vertical_push' },
+    'px-bw-squat':      { equipment: 'bodyweight', loadMode: 'bodyweight_plus', movementPattern: 'squat' },
+    'px-band-row':      { equipment: 'band',       loadMode: 'bodyweight_plus', movementPattern: 'horizontal_pull' },
+    'px-band-press':    { equipment: 'band',       loadMode: 'bodyweight_plus', movementPattern: 'horizontal_push' },
+    'px-band-squat':    { equipment: 'band',       loadMode: 'bodyweight_plus', movementPattern: 'squat' },
+    'px-office-mobility':{ equipment: 'mobility',  loadMode: 'bodyweight_plus', movementPattern: 'mobility' },
+    'px-zone2-cardio':  { equipment: 'cardio',     loadMode: 'bodyweight_plus', movementPattern: 'cardio' },
+  };
+
+  function getCatalogPro() {
+    if (root && root.CatalogPro) return root.CatalogPro;
+    if (typeof globalThis !== 'undefined' && globalThis.CatalogPro) return globalThis.CatalogPro;
+    if (typeof require === 'function') {
+      try { return require('./catalog-pro.js'); } catch (_) { /* ignore */ }
+    }
+    return null;
+  }
+
+  function enrichSupplemental(exObj) {
+    if (!exObj || typeof exObj !== 'object') return exObj;
+    const meta = SUPPLEMENTAL_META[exObj.id];
+    if (meta) {
+      if (!exObj.equipment) exObj.equipment = meta.equipment;
+      if (!exObj.loadMode) exObj.loadMode = meta.loadMode;
+      if (!exObj.movementPattern) exObj.movementPattern = meta.movementPattern;
+    }
+    const cp = getCatalogPro();
+    if (cp && typeof cp.enrichExercise === 'function') {
+      return cp.enrichExercise(exObj);
+    }
+    return exObj;
+  }
+
   const SUPPLEMENTAL_BY_ID = {};
   for (const ex of SUPPLEMENTAL_EXERCISES) {
     ex.catalogIds = CATALOG_ID_BRIDGES[ex.id] || ex.catalogIds || [];
+    enrichSupplemental(ex);
     SUPPLEMENTAL_BY_ID[ex.id] = ex;
   }
 
@@ -1840,18 +1902,23 @@
           const existsById = db.exercises.some(e => e && (e.id === sup.id || (sup.catalogIds || []).includes(e.id)));
           const existsByMatch = sup.strictMatch && db.exercises.some(e => e && e.type !== 'info' && sup.strictMatch.test((e.name || '') + ' ' + (e.nameEn || '')));
           if (!existsById && !existsByMatch) {
-            db.exercises.push({
+            const addedEx = enrichSupplemental({
               id: sup.id,
               name: sup.name,
               nameVi: sup.nameVi,
               nameEn: sup.nameEn,
               type: sup.type,
               muscles: [...sup.muscles],
+              equipment: sup.equipment,
+              loadMode: sup.loadMode,
+              movementPattern: sup.movementPattern,
+              category: sup.category,
               focus: sup.focus,
               dosage: sup.dosage,
               guide: clone(sup.guide),
               image: null,
             });
+            db.exercises.push(addedEx);
             added++;
           }
         }
@@ -1985,29 +2052,31 @@
     vi: {
       onbEyebrow: 'Chọn lộ trình trong 20 giây · Không cần tài khoản',
       onbTitle: 'Giáo án dành cho bạn',
-      onbSkip: 'Giữ mặc định',
-      sexLabel: '1. Giới tính / Ưu tiên hình thể',
+      onbSkip: 'Bỏ qua',
+      onbStartNow: 'Bắt đầu ›',
+      onbTopMatch: 'Gợi ý #1',
+      sexLabel: '1. Giới tính / Ưu tiên',
       sexOpts: [['male', 'Nam'], ['female', 'Nữ'], ['any', 'Linh hoạt']],
       goalLabel: '2. Mục tiêu chính',
       goalOpts: [
-        ['muscle', '💪 Tăng cơ săn chắc'],
-        ['glutes', '🍑 Độ mông & dáng'],
-        ['fat_loss', '🔥 Giảm mỡ giữ cơ'],
+        ['muscle', '💪 Tăng cơ'],
+        ['glutes', '🍑 Độ mông'],
+        ['fat_loss', '🔥 Giảm mỡ'],
         ['strength', '🏋️ Sức mạnh SBD'],
-        ['posture', '🧑‍💻 Khoẻ & đỡ mỏi cổ vai'],
+        ['posture', '🧑‍💻 Văn phòng'],
       ],
       expLabel: '3. Kinh nghiệm tập',
-      expOpts: [['beginner', 'Mới tập (<6 tháng)'], ['intermediate', 'Đã tập (6–24 tháng)'], ['advanced', 'Lâu năm (2+ năm)']],
+      expOpts: [['beginner', 'Mới (<6th)'], ['intermediate', '6–24 tháng'], ['advanced', 'Lâu năm (2+n)']],
       eqLabel: '4. Dụng cụ bạn có',
       eqOpts: [
-        ['full_gym', '🏢 Phòng gym đủ máy'],
-        ['dumbbell', '🏠 Tạ đơn + ghế ở nhà'],
-        ['barbell', '🏋️ Tạ đòn & rack SBD'],
-        ['park', '🌳 Xà đơn / xà kép công viên'],
-        ['band', '🎒 Không tạ / Dây band / Trọ'],
+        ['full_gym', '🏢 Phòng gym'],
+        ['dumbbell', '🏠 Tạ đơn nhà'],
+        ['barbell', '🏋️ Tạ đòn SBD'],
+        ['park', '🌳 Xà công viên'],
+        ['band', '🎒 Band / Trọ'],
       ],
-      daysLabel: '5. Số buổi / tuần',
-      minLabel: 'Thời lượng / buổi',
+      daysLabel: '5. Buổi / tuần',
+      minLabel: 'Phút / buổi',
       topRecs: 'Top 3 giáo án phù hợp nhất',
       bestMatch: 'Phù hợp nhất',
       matchSuffix: 'phù hợp',
@@ -2043,29 +2112,31 @@
     en: {
       onbEyebrow: '20-Second Setup · Zero Account Needed',
       onbTitle: 'Pick Your Training Track',
-      onbSkip: 'Keep Default',
-      sexLabel: '1. Sex / Physique Focus',
+      onbSkip: 'Skip',
+      onbStartNow: 'Start ›',
+      onbTopMatch: '#1 Match',
+      sexLabel: '1. Sex / Focus',
       sexOpts: [['male', 'Male'], ['female', 'Female'], ['any', 'Any']],
       goalLabel: '2. Primary Goal',
       goalOpts: [
         ['muscle', '💪 Build Muscle'],
-        ['glutes', '🍑 Glutes & Sculpt'],
-        ['fat_loss', '🔥 Cut Fat & Keep Muscle'],
-        ['strength', '🏋️ Barbell Strength (SBD)'],
-        ['posture', '🧑‍💻 Desk Posture & Health'],
+        ['glutes', '🍑 Glutes'],
+        ['fat_loss', '🔥 Cut Fat'],
+        ['strength', '🏋️ Strength SBD'],
+        ['posture', '🧑‍💻 Desk Health'],
       ],
-      expLabel: '3. Lifting Experience',
-      expOpts: [['beginner', 'Beginner (<6 mo)'], ['intermediate', 'Intermediate (6–24 mo)'], ['advanced', 'Advanced (2+ yr)']],
-      eqLabel: '4. Available Equipment',
+      expLabel: '3. Experience',
+      expOpts: [['beginner', 'New (<6m)'], ['intermediate', '6–24 mo'], ['advanced', '2+ yr']],
+      eqLabel: '4. Equipment',
       eqOpts: [
-        ['full_gym', '🏢 Commercial Gym'],
-        ['dumbbell', '🏠 Home Dumbbells + Bench'],
-        ['barbell', '🏋️ Barbell & Rack'],
-        ['park', '🌳 Park Pull-up / Dip Bars'],
-        ['band', '🎒 Bodyweight / Bands / Travel'],
+        ['full_gym', '🏢 Full Gym'],
+        ['dumbbell', '🏠 Home DB'],
+        ['barbell', '🏋️ Barbell'],
+        ['park', '🌳 Park Bars'],
+        ['band', '🎒 Bands / Travel'],
       ],
-      daysLabel: '5. Days / Week',
-      minLabel: 'Minutes / Session',
+      daysLabel: '5. Days / wk',
+      minLabel: 'Min / session',
       topRecs: 'Top 3 Recommended Programs',
       bestMatch: 'Best Match',
       matchSuffix: 'match',
@@ -2174,6 +2245,8 @@
 
     const exercises = (state && state.exercises) || (root.SEED && root.SEED.exercises) || SUPPLEMENTAL_EXERCISES;
     const recs = recommend(norm, isEn ? 'en' : 'vi');
+    const topRec = recs[0];
+    const topRecName = topRec ? (isEn ? topRec.nameEn : topRec.nameVi) : '';
     const showBack = !!(state && state.showBack);
 
     let h = `<div class="page-head">
@@ -2181,36 +2254,45 @@
       <div class="t"><b id="pageDialogTitle">${esc(C.onbTitle)}</b><small>${esc(C.onbEyebrow)}</small></div>
     </div>`;
 
-    h += `<div class="card" style="margin-top:8px">
-      <label class="f">${esc(C.sexLabel)}</label>
-      <div class="row wrap" style="gap:8px;margin-bottom:12px">
-        ${C.sexOpts.map(([k, lbl]) => `<button class="chip ${norm.sex === k ? 'on' : ''}" aria-pressed="${norm.sex === k ? 'true' : 'false'}" data-act="onbPick" data-field="sex" data-val="${esc(k)}">${esc(lbl)}</button>`).join('')}
+    h += `<div class="card onb-quiz">
+      <div class="onb-q">
+        <label class="f">${esc(C.sexLabel)}</label>
+        <div class="row wrap onb-chips">
+          ${C.sexOpts.map(([k, lbl]) => `<button class="chip ${norm.sex === k ? 'on' : ''}" aria-pressed="${norm.sex === k ? 'true' : 'false'}" data-act="onbPick" data-field="sex" data-val="${esc(k)}">${esc(lbl)}</button>`).join('')}
+        </div>
       </div>
 
-      <label class="f">${esc(C.goalLabel)}</label>
-      <div class="row wrap" style="gap:8px;margin-bottom:12px">
-        ${C.goalOpts.map(([k, lbl]) => `<button class="chip ${selectedGoal === k ? 'on' : ''}" aria-pressed="${selectedGoal === k ? 'true' : 'false'}" data-act="onbPick" data-field="goal" data-val="${esc(k)}">${esc(lbl)}</button>`).join('')}
+      <div class="onb-q">
+        <label class="f">${esc(C.goalLabel)}</label>
+        <div class="row wrap onb-chips">
+          ${C.goalOpts.map(([k, lbl]) => `<button class="chip ${selectedGoal === k ? 'on' : ''}" aria-pressed="${selectedGoal === k ? 'true' : 'false'}" data-act="onbPick" data-field="goal" data-val="${esc(k)}">${esc(lbl)}</button>`).join('')}
+        </div>
       </div>
 
-      <label class="f">${esc(C.expLabel)}</label>
-      <div class="row wrap" style="gap:8px;margin-bottom:12px">
-        ${C.expOpts.map(([k, lbl]) => `<button class="chip ${norm.experience === k ? 'on' : ''}" aria-pressed="${norm.experience === k ? 'true' : 'false'}" data-act="onbPick" data-field="experience" data-val="${esc(k)}">${esc(lbl)}</button>`).join('')}
+      <div class="onb-q">
+        <label class="f">${esc(C.expLabel)}</label>
+        <div class="row wrap onb-chips">
+          ${C.expOpts.map(([k, lbl]) => `<button class="chip ${norm.experience === k ? 'on' : ''}" aria-pressed="${norm.experience === k ? 'true' : 'false'}" data-act="onbPick" data-field="experience" data-val="${esc(k)}">${esc(lbl)}</button>`).join('')}
+        </div>
       </div>
 
-      <label class="f">${esc(C.eqLabel)}</label>
-      <div class="row wrap" style="gap:8px;margin-bottom:12px">
-        ${C.eqOpts.map(([k, lbl]) => `<button class="chip ${normEquipList(norm.equipment)[0] === k ? 'on' : ''}" aria-pressed="${normEquipList(norm.equipment)[0] === k ? 'true' : 'false'}" data-act="onbPick" data-field="equipment" data-val="${esc(k)}">${esc(lbl)}</button>`).join('')}
+      <div class="onb-q">
+        <label class="f">${esc(C.eqLabel)}</label>
+        <div class="row wrap onb-chips">
+          ${C.eqOpts.map(([k, lbl]) => `<button class="chip ${normEquipList(norm.equipment)[0] === k ? 'on' : ''}" aria-pressed="${normEquipList(norm.equipment)[0] === k ? 'true' : 'false'}" data-act="onbPick" data-field="equipment" data-val="${esc(k)}">${esc(lbl)}</button>`).join('')}
+        </div>
       </div>
 
-      <div style="margin-bottom:12px">
+      <div class="onb-q">
         <label class="f">${esc(C.daysLabel)}</label>
-        <div class="row wrap" style="gap:8px">
+        <div class="row wrap onb-chips">
           ${[3, 4, 6].map(d => `<button class="chip ${norm.daysPerWeek === d ? 'on' : ''}" aria-pressed="${norm.daysPerWeek === d ? 'true' : 'false'}" data-act="onbPick" data-field="daysPerWeek" data-val="${d}">${d}b</button>`).join('')}
         </div>
       </div>
-      <div>
+
+      <div class="onb-q onb-q-last">
         <label class="f">${esc(C.minLabel)}</label>
-        <div class="row wrap" style="gap:8px">
+        <div class="row wrap onb-chips">
           ${[30, 40, 50, 60].map(m => `<button class="chip ${norm.minutes === m ? 'on' : ''}" aria-pressed="${norm.minutes === m ? 'true' : 'false'}" data-act="onbPick" data-field="minutes" data-val="${m}">${m}′</button>`).join('')}
         </div>
       </div>
@@ -2234,7 +2316,7 @@
         <div class="row wrap" style="gap:6px;margin-bottom:10px">
           ${(r.reasons || []).map(rs => `<span class="badge ok">✓ ${esc(rs)}</span>`).join('')}
         </div>
-        <details class="acc" style="margin-bottom:10px" ${isTop ? 'open' : ''}>
+        <details class="acc" style="margin-bottom:10px">
           <summary class="small">${esc(C.previewSessions)} (${r.templates.length})</summary>
           <div>${renderSessionPreviewList(r, exercises, isEn ? 'en' : 'vi')}</div>
         </details>
@@ -2242,8 +2324,19 @@
       </div>`;
     });
 
-    h += `<button class="btn ghost wide" style="margin:6px 0 8px" data-act="onbSkip">${esc(C.onbSkip)}</button>`;
-    h += `<p class="tiny muted" style="text-align:center;margin:8px 0 16px">${esc(C.safeNote)}</p>`;
+    h += `<p class="tiny muted" style="text-align:center;margin:8px 0 14px">${esc(C.safeNote)}</p>`;
+    if (topRec) {
+      h += `<div class="onb-sticky-bar">
+        <div class="onb-sticky-meta">
+          <span class="badge acc num">${esc(C.onbTopMatch)} · ${topRec.matchPct}%</span>
+          <b class="ellipsis">${esc(topRecName)}</b>
+        </div>
+        <div class="onb-sticky-actions">
+          <button class="btn sm ghost" data-act="onbSkip">${esc(C.onbSkip)}</button>
+          <button class="btn sm pri grow" data-act="onbApplyTop" data-track="${esc(topRec.id)}">${esc(C.onbStartNow)}</button>
+        </div>
+      </div>`;
+    }
     return h;
   }
 

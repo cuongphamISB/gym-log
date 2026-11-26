@@ -141,9 +141,8 @@ select.inp{appearance:none;background-image:linear-gradient(45deg,transparent 50
 .sets tr.done .ok button{background:var(--ok);color:#06200f}
 .sets tr.done .idx button{background:var(--ok-soft);color:var(--ok)}
 .sets .pr-tag{display:block;font-size:10px;color:var(--pr);font-weight:800;margin-top:1px}
-.ex-foot{display:flex;gap:6px;padding:2px 12px 12px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
-.ex-foot::-webkit-scrollbar{display:none}
-.ex-foot .btn{flex:1 0 auto}
+.ex-foot{display:flex;gap:6px;padding:2px 12px 12px;flex-wrap:wrap}
+.ex-foot .btn{flex:1 1 auto}
 .ex-note{margin:0 12px 10px}
 .ex-note input{width:100%;min-height:44px;border-radius:10px;border:1px dashed var(--line);background:transparent;padding:0 10px;font-size:14px;color:var(--tx);outline:none}
 
@@ -228,18 +227,17 @@ div.thumb{display:grid;place-items:center;color:var(--dim);font-weight:800}
 .dock-ok{width:64px;min-height:54px;flex:none;border-radius:15px;background:var(--acc);color:var(--acc-ink);display:grid;place-items:center}
 .dock-ok svg{width:30px;height:30px}
 .dock-ok:active{transform:scale(.96)}
-.drir{display:grid;grid-template-columns:auto repeat(4,minmax(0,1fr)) auto;align-items:center;gap:6px;margin-top:6px}
-.drir button{min-width:44px;min-height:44px;border-radius:11px;background:var(--s2);border:1px solid var(--line);font-weight:700;font-size:13px;color:var(--mut);display:inline-flex;align-items:center;justify-content:center;gap:4px}
+.drir{display:grid;grid-template-columns:auto repeat(4,minmax(0,1fr));align-items:center;gap:6px;margin-top:6px}
+.drir button{min-width:44px;min-height:40px;border-radius:11px;background:var(--s2);border:1px solid var(--line);font-weight:700;font-size:13px;color:var(--mut);display:inline-flex;align-items:center;justify-content:center;gap:4px}
 .drir button.on{background:var(--acc-soft);border-color:rgba(212,255,58,.45);color:var(--acc)}
-.drir .dock-plate-btn{width:44px;min-width:44px;min-height:44px;padding:0;color:var(--tx)}
-.drir .dock-plate-btn svg{width:20px;height:20px}
-.dock-plates{margin-top:6px}
-.dock-plate-strip{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:42px;padding:4px 10px;border-radius:10px;background:var(--s2);border:1px solid var(--line);font-size:12px;color:var(--tx);text-align:left}
+.dock-plates{margin-top:5px}
+.dock-plate-strip{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:36px;padding:3px 10px;border-radius:10px;background:var(--s2);border:1px solid var(--line);font-size:12px;color:var(--tx);text-align:left}
 .dock-plate-strip .dp-lbl{display:inline-flex;align-items:center;gap:6px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dock-plate-strip .dp-lbl svg{width:15px;height:15px;color:var(--acc);flex:none}
-.dock-plate-drawer{margin-top:6px;padding:8px 10px;border-radius:12px;background:var(--s2);border:1px solid var(--line)}
-.dock-plate-drawer .dp-bars{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
-.dock-plate-drawer .dp-bars button{min-height:42px;padding:0 12px;border-radius:999px;background:var(--s3);border:1px solid var(--line);font-size:12px;font-weight:700;color:var(--mut)}
+.dock-plate-drawer{margin-top:5px;padding:7px 9px;border-radius:12px;background:var(--s2);border:1px solid var(--line)}
+.dock-plate-drawer .dp-bars{display:flex;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;gap:5px;margin-bottom:6px}
+.dock-plate-drawer .dp-bars::-webkit-scrollbar{display:none}
+.dock-plate-drawer .dp-bars button{min-height:34px;padding:0 10px;flex:1 0 auto;white-space:nowrap;border-radius:999px;background:var(--s3);border:1px solid var(--line);font-size:12px;font-weight:700;color:var(--mut)}
 .dock-plate-drawer .dp-bars button.on{background:var(--acc-soft);border-color:rgba(212,255,58,.45);color:var(--acc)}
 .dock-rest{position:relative;display:flex;align-items:center;gap:8px;margin:-2px 0 6px;padding:4px 10px;border-radius:12px;background:#1d2410;border:1px solid #3d4d14;overflow:hidden}
 .dock-rest b{font-size:20px;color:var(--acc);letter-spacing:-.5px}

@@ -304,7 +304,9 @@
     }
 
     if (!plates.length) {
-      const emptyTxt = lang === 'en' ? 'Empty bar / no plates needed' : 'Chỉ dùng thanh đòn (không lắp bánh tạ)';
+      const emptyTxt = isSpin
+        ? (lang === 'en' ? `DB handle (${result.barKg}kg) / no plates` : `Tay cầm DB ${result.barKg}kg (không lắp bánh)`)
+        : (lang === 'en' ? 'Empty bar / no plates needed' : 'Chỉ dùng thanh đòn (không lắp bánh tạ)');
       body += `<text x="${(sleeveX + sleeveLen / 2).toFixed(1)}" y="${(cy - 18).toFixed(1)}" text-anchor="middle" fill="#8d95a3" font-size="11" font-weight="600" font-family="system-ui,-apple-system,sans-serif">${esc(emptyTxt)}</text>`;
     }
 
@@ -851,10 +853,14 @@
     { id: 'x-ohtri',      re: /^overhead\s+(db|dumbbell)?\s*triceps?\s+extension/i, mustNot: /cable|rope/i },
     { id: 'x-pushdown',   re: /^(band\s+)?triceps?\s+(pushdown|pressdown)/i, mustNot: /cable|rope/i },
     { id: 'cab-rope-pushdown', re: /^(cable\s+)?triceps?\s+(pushdown|pressdown)(\s*\(cable.*\))?$/i, mustNot: /band/i },
+    { id: 'mach-lat-pulldown', re: /^(wide[- ]?grip\s+)?lat\s+pulldown\s*\(machine\)|^machine\s+lat\s+pulldown$/i },
     { id: 'cab-lat-pulldown', re: /^lat\s+pulldown\s*\(cable\)|^cable\s+lat\s+pulldown$/i },
     { id: 'cab-seated-row', re: /^seated\s+row\s*\(cable\)|^seated\s+cable\s+row$/i },
-    { id: 'x-pullup',     re: /^(pull[- ]?ups?|chin[- ]?ups?)(\s*\(bodyweight\))?$/i, mustNot: /assisted|machine/i },
-    { id: 'x-dip',        re: /^(chest\s+|triceps?\s+)?dips?(\s*\(bodyweight\))?$/i, mustNot: /assisted|machine|bench/i },
+    { id: 'cab-lateral-raise', re: /^(single[- ]?arm\s+|one[- ]?arm\s+)?(cable\s+)?lateral\s+raise\s*\(cable\)|^(single[- ]?arm\s+|one[- ]?arm\s+)?cable\s+lateral\s+raise$/i },
+    { id: 'cab-mid-fly', re: /^(standing\s+)?cable\s+(chest\s+)?(fly|crossover)|^(chest\s+)?fly\s*\(cable\)$/i },
+    { id: 'mach-seated-calf', re: /^seated\s+(machine\s+)?calf\s+raise(\s*\(machine\))?$/i },
+    { id: 'x-pullup',     re: /^(weighted\s+)?(pull[- ]?ups?|chin[- ]?ups?)(\s*\((bodyweight|weighted)\))?$/i, mustNot: /assisted|machine/i },
+    { id: 'x-dip',        re: /^(weighted\s+)?(chest\s+|triceps?\s+|parallel\s+bar\s+)?dips?(\s*\((bodyweight|weighted)\))?$/i, mustNot: /assisted|machine|bench/i },
     { id: 'strength-c-0', re: /^push[- ]?ups?(\s*\(bodyweight\))?$/i },
     { id: 'strength-c-1', re: /^bulgarian\s+split\s+squat|^split\s+squat/i, mustNot: /smith|machine/i },
     { id: 'strength-c-2', re: /^(seated\s+)?(db|dumbbell)\s+shoulder\s+press|^shoulder\s+press\s*\(dumbbell\)$/i },
@@ -2120,9 +2126,13 @@
         const n = (it.sets || []).filter(s => s && s.done && !s.warmup).length;
         if (!n) continue;
         totalHardSets += n;
-        const ms = (exMap[it.exerciseId] && exMap[it.exerciseId].muscles) || it.muscles || [];
+        const ex = exMap[it.exerciseId];
+        const ms = (ex && ex.muscles) || it.muscles || [];
+        const priSub = (ex && ex.subMuscles && Array.isArray(ex.subMuscles.primary)) ? ex.subMuscles.primary : [];
+        const skipPrimary = priSub.length > 0 && priSub.every(sm => sm === 'adductors' || sm === 'forearms');
         ms.forEach((m, idx) => {
           if (m === 'Cardio' || m === 'Mobility' || m === 'Toàn thân') return;
+          if (idx === 0 && skipPrimary && (m === 'Đùi trước' || m === 'Tay trước')) return;
           rawCounts[m] = (rawCounts[m] || 0) + n * (idx === 0 ? 1 : 0.5);
         });
       }
@@ -2227,9 +2237,9 @@
     if (!reps || reps < 1 || reps > 15) return null;
     let kg = null;
     if (isAss) {
-      const assist = num(s.kg);
-      if (assist === null || assist < 0 || !(bodyKg > 0)) return null;
-      kg = Math.max(0, round1(bodyKg - assist));
+      const rawAssist = num(s.kg);
+      if (rawAssist === null || !(bodyKg > 0)) return null;
+      kg = Math.max(0, round1(bodyKg - Math.abs(rawAssist)));
     } else if (type === 'weight' || type === 'unilateral') {
       kg = num(s.kg);
     } else if (type === 'bodyweight') {
@@ -2245,9 +2255,9 @@
     if (L && typeof L.setVolume === 'function') return L.setVolume(s, type, bodyKg, exOrItem);
     const isAss = exOrItem && exOrItem.loadMode === 'assisted_counterweight';
     if (isAss) {
-      const assist = num(s.kg);
-      if (assist === null || assist < 0 || !(bodyKg > 0)) return 0;
-      return round1(Math.max(0, bodyKg - assist) * (num(s.reps) || 0));
+      const rawAssist = num(s.kg);
+      if (rawAssist === null || !(bodyKg > 0)) return 0;
+      return round1(Math.max(0, bodyKg - Math.abs(rawAssist)) * (num(s.reps) || 0));
     }
     const kg = num(s.kg);
     if (!kg) return 0;
@@ -2260,7 +2270,7 @@
     if (!s) return '—';
     const kg = num(s.kg);
     if (exOrItem && exOrItem.loadMode === 'assisted_counterweight') {
-      return `-${kg ?? 0}kg × ${num(s.reps) || 0}`;
+      return `-${kg !== null ? Math.abs(kg) : 0}kg × ${num(s.reps) || 0}`;
     }
     if (type === 'cardio') {
       const parts = [];

@@ -1014,6 +1014,145 @@ test('DEF-R0-1 & DEF-R0-3 static contract: modal isolation, clean theme labels, 
   const respCss = fs.readFileSync(path.join(__dirname, '..', 'css', 'responsive.css'), 'utf8');
   assert.match(respCss, /\.page\.page-modal[\s\S]*z-index:\s*80/);
   assert.match(respCss, /\[inert\]\s*\{[\s\S]*pointer-events:\s*none/);
+  assert.match(respCss, /body\.has-modal-page\s+#app\[inert\][\s\S]*visibility:\s*hidden/);
+});
+
+// =========================================================================
+// Round 4 AutoSim Regression Suite (DEF-R2-1, DEF-R2-2, DEF-R2-3)
+// =========================================================================
+
+test('DEF-R2-2(1): Barbell/stack progression defaults to 2.5kg step & snaps deload even when db.settings.kgStep === 1', () => {
+  const proSeed = buildFullV2Seed();
+  const db = L.normalizeDB(L.seedDB(proSeed));
+  assert.equal(db.settings.kgStep, 1);
+  const bench = db.exercises.find(e => e.id === 'bb-bench-press');
+  const it = L.newItem(db, bench, { sets: 3, repLow: 8, repHigh: 12, rest: 150 });
+  const log = (date, sets) => {
+    const w = L.newWorkout(db, null, date);
+    const wi = L.newItem(db, bench, { sets: 3, repLow: 8, repHigh: 12, rest: 150 });
+    wi.sets = sets.map(s => ({ done: true, ...s }));
+    w.items.push(wi); w.status = 'done'; w.endedAt = w.startedAt;
+    db.workouts.push(w);
+  };
+  log('2026-11-10', [{ kg: 80, reps: 12, rir: 2 }, { kg: 80, reps: 12, rir: 2 }]);
+  log('2026-11-13', [{ kg: 80, reps: 12, rir: 2 }, { kg: 80, reps: 12, rir: 2 }]);
+  const prog = L.suggestion(db, it, null, db.settings.kgStep);
+  assert.equal(prog.status, 'progress');
+  assert.equal(prog.kg, 82.5, `expected 82.5kg barbell progression, got ${prog.kg}`);
+
+  // 2 consecutive misses below repLow at 80kg -> deload snapped to 2.5kg step = 72.5kg (not 72kg)
+  log('2026-11-16', [{ kg: 80, reps: 6, rir: 0 }, { kg: 80, reps: 6, rir: 0 }]);
+  log('2026-11-19', [{ kg: 80, reps: 6, rir: 0 }, { kg: 80, reps: 5, rir: 0 }]);
+  const deload = L.suggestion(db, it, null, db.settings.kgStep);
+  assert.equal(deload.status, 'deload');
+  assert.equal(deload.kg, 72.5, `expected 72.5kg deload snapped to 2.5kg step, got ${deload.kg}`);
+});
+
+test('DEF-R2-2(2): Assisted PR ignores failed 1-rep attempts, handles negative input, and avoids same-workout sub-floor suppression', () => {
+  const proSeed = buildFullV2Seed();
+  const db = L.normalizeDB(L.seedDB(proSeed));
+  const ex = db.exercises.find(e => e.id === 'mach-assisted-pullup');
+
+  // Negative user input "-25" normalizes cleanly via Math.abs()
+  assert.equal(L.effectiveKg({ kg: -25, reps: 10 }, 'weight', 75, ex), 50);
+
+  // Prior history: 30kg x 10 (valid) + 10kg x 1 (failed 1-rep attempt) -> minAssist stays 30, NOT poisoned to 10
+  const wPrev = L.newWorkout(db, null, '2026-11-10');
+  const itPrev = L.newItem(db, ex, { sets: 2, repLow: 8, repHigh: 12, rest: 90 });
+  itPrev.sets = [
+    { done: true, kg: 30, reps: 10, rir: 2 },
+    { done: true, kg: 10, reps: 1, rir: 0 },
+  ];
+  wPrev.items.push(itPrev); wPrev.status = 'done'; wPrev.endedAt = wPrev.startedAt;
+  db.workouts.push(wPrev);
+
+  assert.equal(L.bests(db, ex.id).minAssist, 30);
+  assert.equal(L.bests(db, ex.id).repsAtMinAssist, 10);
+
+  // Without bodyweight logged: same-workout [25x8, 25x10] vs prior 30x10 -> Set 1 below 10 reps does NOT suppress Set 2 assist_min PR!
+  const wSame = L.newWorkout(db, null, '2026-11-15');
+  const itSame = L.newItem(db, ex, { sets: 2, repLow: 8, repHigh: 12, rest: 90 });
+  itSame.sets = [
+    { done: true, kg: 25, reps: 8, rir: 1 },
+    { done: true, kg: 25, reps: 10, rir: 1 },
+  ];
+  wSame.items.push(itSame);
+  assert.deepEqual(L.detectPR(db, wSame, itSame, itSame.sets[0]), []);
+  const prsSet2 = L.detectPR(db, wSame, itSame, itSame.sets[1]);
+  assert.deepEqual(prsSet2.map(p => p.kind), ['assist_min']);
+  assert.equal(prsSet2[0].value, 25);
+  assert.equal(prsSet2[0].prev, 30);
+
+  // 20kg x 10 also wins assist_min PR cleanly (not blocked by failed 10kg x 1)
+  const w20 = L.newWorkout(db, null, '2026-11-18');
+  const it20 = L.newItem(db, ex, { sets: 1, repLow: 8, repHigh: 12, rest: 90 });
+  it20.sets = [{ done: true, kg: -20, reps: 10, rir: 2 }];
+  w20.items.push(it20);
+  const prs20 = L.detectPR(db, w20, it20, it20.sets[0]);
+  assert.deepEqual(prs20.map(p => p.kind), ['assist_min']);
+  assert.equal(prs20[0].value, 20);
+});
+
+test('DEF-R2-2(3): Adductor/forearm primary subMuscles do not inflate Quad/Bicep primary sets; FEDB biomechanics & 26 supplemental exercises clean', () => {
+  const proSeed = buildFullV2Seed();
+  const db = L.normalizeDB(L.seedDB(proSeed));
+
+  // Hip Adduction Machine (subMuscles.primary: ['adductors']) must NOT count as 1.0 primary Quad sets
+  const addEx = db.exercises.find(e => e.id === 'mach-hip-adduction');
+  const wAdd = L.newWorkout(db, null, '2026-11-25');
+  const itAdd = L.newItem(db, addEx, { sets: 3, repLow: 12, repHigh: 15, rest: 60 });
+  itAdd.sets = [{ done: true, kg: 40, reps: 15 }, { done: true, kg: 40, reps: 15 }, { done: true, kg: 40, reps: 15 }];
+  wAdd.items.push(itAdd); wAdd.status = 'done'; wAdd.endedAt = wAdd.startedAt;
+  db.workouts.push(wAdd);
+  const wkMap = L.muscleSetsByWeek(db, 1, '2026-11-25');
+  const curWk = wkMap[L.weekStart('2026-11-25')];
+  assert.equal(curWk['Đùi trước'] || 0, 0, 'adductor machine must not inflate primary Quad hypertrophy sets');
+  const mp = GymTools.muscleTargetProgress(db, '2026-11-25');
+  assert.equal(mp.byMuscle['Đùi trước'].sets, 0, 'muscleTargetProgress must also exclude adductors from primary Quads');
+
+  // FEDB biomechanics accuracy
+  assert.equal(proSeed.exercises.find(e => e.id === 'mach-pec-deck').mechanic, 'isolation');
+  assert.equal(proSeed.exercises.find(e => e.id === 'bw-scapular-pullup').mechanic, 'isolation');
+  assert.equal(proSeed.exercises.find(e => e.id === 'bw-single-glute-bridge').mechanic, 'isolation');
+  assert.equal(proSeed.exercises.find(e => e.id === 'strength-a-3').force, 'push');
+  assert.equal(proSeed.exercises.find(e => e.id === 'db-front-raise').force, 'push');
+  assert.equal(proSeed.exercises.find(e => e.id === 'bb-hip-thrust').force, 'push');
+  assert.equal(proSeed.exercises.find(e => e.id === 'bb-good-morning').force, 'push');
+  assert.equal(proSeed.exercises.find(e => e.id === 'mach-assisted-pullup').externalIds.fedb, null);
+
+  // All 26 ProgramsPro.SUPPLEMENTAL_EXERCISES have valid L.MUSCLES & non-null subMuscles after enrichment
+  const validM = new Set(L.MUSCLES);
+  assert.equal(ProgramsPro.SUPPLEMENTAL_EXERCISES.length, 26);
+  for (const sup of ProgramsPro.SUPPLEMENTAL_EXERCISES) {
+    assert.ok(sup.muscles.every(m => validM.has(m)), `invalid muscle in supplemental ${sup.id}: ${JSON.stringify(sup.muscles)}`);
+    assert.ok(sup.subMuscles && Array.isArray(sup.subMuscles.primary), `missing subMuscles on supplemental ${sup.id}`);
+    assert.ok(typeof sup.category === 'string' && sup.category.length > 0, `missing category on supplemental ${sup.id}`);
+  }
+});
+
+test('DEF-R2-2(4): Strong/Hevy CSV matches Seated Calf Raise, Lat Pulldown (Machine), Lateral Raise (Cable), Cable Fly, Chest Dip (Weighted) & csvCell neutralizes leading-whitespace formulas', () => {
+  const proSeed = buildFullV2Seed();
+  const db = L.normalizeDB(L.seedDB(proSeed));
+  const csv = [
+    'Date,Workout Name,Duration,Exercise Name,Set Order,Weight,Reps,Distance,Seconds,Notes,Workout Notes,RPE',
+    '2026-11-24 18:00:00,Full Gym,55m,Seated Calf Raise,1,45,15,0,0,,,8',
+    '2026-11-24 18:00:00,Full Gym,55m,Lat Pulldown (Machine),1,60,10,0,0,,,8',
+    '2026-11-24 18:00:00,Full Gym,55m,Lateral Raise (Cable),1,10,14,0,0,,,8.5',
+    '2026-11-24 18:00:00,Full Gym,55m,Cable Fly,1,20,12,0,0,,,8',
+    '2026-11-24 18:00:00,Full Gym,55m,Chest Dip (Weighted),1,15,8,0,0,,,8.5',
+  ].join('\n');
+  const res = GymTools.importExternalWorkoutCSV(csv, db, { unit: 'kg' });
+  assert.equal(res.createdExercises.length, 0, `expected 0 custom duplicates, got ${res.createdExercises.map(e => e.name).join(', ')}`);
+  assert.deepEqual(
+    res.workouts[0].items.map(it => it.exerciseId),
+    ['mach-seated-calf', 'mach-lat-pulldown', 'cab-lateral-raise', 'cab-mid-fly', 'x-dip']
+  );
+
+  // Leading-whitespace CSV formula injection neutralization
+  assert.ok(L.csvCell(' =1+1').startsWith("'"), 'must neutralize leading space + = formula');
+  assert.ok(L.csvCell('  +SUM(A1:A2)').startsWith("'"), 'must neutralize leading spaces + + formula');
+  assert.ok(L.csvCell('\t-2+3').startsWith("'"), 'must neutralize leading tab + - formula');
+  assert.ok(L.csvCell(' @CMD').startsWith("'"), 'must neutralize leading space + @ formula');
 });
 
 

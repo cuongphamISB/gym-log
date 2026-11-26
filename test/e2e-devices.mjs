@@ -285,6 +285,7 @@ async function runDeviceSuite(browser, baseUrl, dev) {
       }).map(b => ({ txt: b.textContent.trim().slice(0, 24), w: Math.round(b.getBoundingClientRect().width), h: Math.round(b.getBoundingClientRect().height) }));
       return {
         appHidden: app?.getAttribute('aria-hidden') === 'true' && !!app?.inert,
+        appVisibility: app ? getComputedStyle(app).visibility : '',
         navHidden: nav?.getAttribute('aria-hidden') === 'true' && !!nav?.inert,
         spHidden: sp?.getAttribute('aria-hidden') === 'true' && !!sp?.inert,
         dlgRole: dlg?.getAttribute('role') === 'dialog' && dlg?.getAttribute('aria-modal') === 'true',
@@ -293,8 +294,48 @@ async function runDeviceSuite(browser, baseUrl, dev) {
       };
     });
     recordAssert('modal_isolation_inert_aria', modalCheck.appHidden && modalCheck.navHidden && modalCheck.spHidden && modalCheck.dlgRole, JSON.stringify(modalCheck));
+    recordAssert('modal_isolation_visibility_hidden', modalCheck.appVisibility === 'hidden', JSON.stringify(modalCheck));
     recordAssert('onboarding_60min_visible', modalCheck.min60InView, JSON.stringify(modalCheck));
     recordAssert('onboarding_touch_targets_ge_42px', modalCheck.smallBtns.length === 0, JSON.stringify(modalCheck.smallBtns));
+
+    // DEF-R2-1: On 360x800 fresh boot, assert 0 overlapping visible controls across document + Skip & Sticky CTA above fold
+    if (dev.id === 'compact-mobile-360') {
+      const r2Onb = await page.evaluate(() => {
+        const isVis = el => {
+          const st = getComputedStyle(el);
+          if (st.display === 'none' || st.visibility === 'hidden' || Number(st.opacity) === 0) return false;
+          const r = el.getBoundingClientRect();
+          return r.width > 1 && r.height > 1 && r.bottom > 0 && r.top < window.innerHeight && r.right > 0 && r.left < window.innerWidth;
+        };
+        const ctrls = [...document.querySelectorAll('button, a[href], input, select, textarea')].filter(isVis);
+        const overlaps = [];
+        for (let i = 0; i < ctrls.length; i++) {
+          const a = ctrls[i], ra = a.getBoundingClientRect();
+          for (let j = i + 1; j < ctrls.length; j++) {
+            const b = ctrls[j], rb = b.getBoundingClientRect();
+            if (a.contains(b) || b.contains(a)) continue;
+            const ox = Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left);
+            const oy = Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top);
+            if (ox > 4 && oy > 4) {
+              overlaps.push({ a: a.textContent.trim().slice(0, 24), b: b.textContent.trim().slice(0, 24), px2: Math.round(ox * oy) });
+            }
+          }
+        }
+        const skipBtn = document.querySelector('[data-act="onbSkip"]');
+        const ctaBtn = document.querySelector('[data-act="onbApplyTop"]');
+        const rs = skipBtn ? skipBtn.getBoundingClientRect() : null;
+        const rc = ctaBtn ? ctaBtn.getBoundingClientRect() : null;
+        return {
+          overlaps,
+          skipBottom: rs ? Math.round(rs.bottom) : 9999,
+          skipHeight: rs ? Math.round(rs.height) : 0,
+          ctaBottom: rc ? Math.round(rc.bottom) : 9999,
+          ctaHeight: rc ? Math.round(rc.height) : 0,
+        };
+      });
+      recordAssert('onboarding_360_zero_overlapping_controls', r2Onb.overlaps.length === 0, JSON.stringify(r2Onb.overlaps));
+      recordAssert('onboarding_360_skip_and_cta_above_fold', r2Onb.skipBottom <= 800 && r2Onb.skipHeight >= 44 && r2Onb.ctaBottom <= 800 && r2Onb.ctaHeight >= 44, JSON.stringify(r2Onb));
+    }
 
     // Interact with 20s Onboarding Recommender
     await page.click('[data-act="onbPick"][data-field="goal"][data-val="muscle"]');
@@ -343,6 +384,22 @@ async function runDeviceSuite(browser, baseUrl, dev) {
         return { ok: br.right <= cr.right + 1, btnRight: Math.round(br.right), cardRight: Math.round(cr.right) };
       });
       recordAssert('side_panel_180s_not_clipped', chip180Check.ok, JSON.stringify(chip180Check));
+
+      // DEF-R2-3(b): 1280x800 Home tab has exactly 1 BodyMap (no duplicate) & dismissible desktop install banner
+      const desktopHomeCheck = await page.evaluate(() => {
+        const maps = document.querySelectorAll('svg.body-map').length;
+        const dis = document.querySelector('[data-ig-banner="desktop"] [data-ig-action="dismiss"]');
+        const dr = dis ? dis.getBoundingClientRect() : null;
+        return {
+          maps,
+          hasDismiss: !!(dr && dr.width >= 44 && dr.height >= 44),
+        };
+      });
+      recordAssert('desktop_home_single_bodymap', desktopHomeCheck.maps === 1, JSON.stringify(desktopHomeCheck));
+      recordAssert('desktop_install_banner_has_dismiss', desktopHomeCheck.hasDismiss, JSON.stringify(desktopHomeCheck));
+      await page.click('[data-ig-banner="desktop"] [data-ig-action="dismiss"]');
+      const bannerAfter = await page.locator('[data-ig-banner="desktop"]').count();
+      recordAssert('desktop_install_banner_dismisses_on_click', bannerAfter === 0, `remaining=${bannerAfter}`);
     }
 
     // 2. Library -> 10 Universal Programs + Switcher
@@ -559,24 +616,66 @@ async function runDeviceSuite(browser, baseUrl, dev) {
     if (dev.id === 'compact-mobile-360') {
       await page.waitForTimeout(480);
       const dockErg = await page.evaluate(() => {
+        const dock = document.querySelector('.dock');
+        const dockRect = dock ? dock.getBoundingClientRect() : null;
         const stepBtns = [...document.querySelectorAll('.dstep > button')];
         const plateStrip = document.querySelector('#dockPlateStrip');
+        const dupPlateBtnCount = document.querySelectorAll('.dock-plate-btn').length;
         const minW = Math.min(...stepBtns.map(b => b.getBoundingClientRect().width));
         const minH = Math.min(...stepBtns.map(b => b.getBoundingClientRect().height));
         const pr = plateStrip ? plateStrip.getBoundingClientRect() : null;
+        const clippedFootBtns = [];
+        document.querySelectorAll('.ex').forEach(card => {
+          const cr = card.getBoundingClientRect();
+          card.querySelectorAll('.ex-foot button').forEach(btn => {
+            const br = btn.getBoundingClientRect();
+            if (br.width > 0 && br.right > cr.right + 1) {
+              clippedFootBtns.push({ txt: btn.textContent.trim(), btnRight: Math.round(br.right), cardRight: Math.round(cr.right) });
+            }
+          });
+        });
         return {
+          dockHeight: dockRect ? Math.round(dockRect.height) : 999,
+          dockTop: dockRect ? Math.round(dockRect.top) : 0,
+          dupPlateBtnCount,
           minW: Math.round(minW * 10) / 10,
           minH: Math.round(minH * 10) / 10,
           hasPlateStrip: !!(pr && pr.height > 0 && pr.bottom <= window.innerHeight + 1),
           plateText: plateStrip?.textContent?.trim() || '',
+          clippedFootBtns,
         };
       });
+      recordAssert('dock_360_height_le_200_with_rest', dockErg.dockHeight <= 200 && dockErg.dupPlateBtnCount === 0, JSON.stringify(dockErg));
       recordAssert('dock_360_steppers_ge_38x54', dockErg.minW >= 38 && dockErg.minH >= 54, JSON.stringify(dockErg));
       recordAssert('dock_360_inline_plate_strip', dockErg.hasPlateStrip && dockErg.plateText.length > 4, JSON.stringify(dockErg));
+      recordAssert('ex_foot_buttons_no_clipping_360', dockErg.clippedFootBtns.length === 0, JSON.stringify(dockErg.clippedFootBtns));
+
+      // Open dock plate drawer -> assert height <= 285px, then close it
+      await page.click('#dockPlateStrip');
+      const openDockH = await page.evaluate(() => Math.round(document.querySelector('.dock')?.getBoundingClientRect().height || 999));
+      recordAssert('dock_360_drawer_open_height_le_285', openDockH <= 285, `openDockH=${openDockH}`);
+      await page.click('#dockPlateStrip');
+
+      // Empty spinlock dumbbell must show DB handle copy, never barbell 'Thanh đòn không'
+      const savedDockKg = await page.locator('[data-dock="kg"]').inputValue();
+      await page.fill('[data-dock="kg"]', '2');
+      await page.dispatchEvent('[data-dock="kg"]', 'input');
+      const emptyDbPlateTxt = await page.locator('#dockPlateStrip').textContent();
+      recordAssert('empty_spinlock_db_not_barbell_copy', !/Thanh đòn không/i.test(emptyDbPlateTxt || ''), `txt=${emptyDbPlateTxt}`);
+      await page.fill('[data-dock="kg"]', savedDockKg || '30');
+      await page.dispatchEvent('[data-dock="kg"]', 'input');
 
       // Cursor-safe select-all: click prefilled weight input and type '85' -> must become '85' (not '8530' or '3085')
       const curKgInp = page.locator('.sets tr.cur input[data-f="kg"]').first();
       await curKgInp.scrollIntoViewIfNeeded();
+      const curVsDock = await page.evaluate(() => {
+        const tr = document.querySelector('.sets tr.cur');
+        const dock = document.querySelector('.dock');
+        if (!tr || !dock) return { ok: false };
+        const trR = tr.getBoundingClientRect(), dR = dock.getBoundingClientRect();
+        return { ok: trR.bottom <= dR.top + 1, trBottom: Math.round(trR.bottom), dockTop: Math.round(dR.top) };
+      });
+      recordAssert('active_row_visible_above_dock_360', curVsDock.ok, JSON.stringify(curVsDock));
       await curKgInp.click();
       await page.keyboard.type('85');
       const afterType = await curKgInp.inputValue();

@@ -229,6 +229,25 @@
 .ex-foot .btn {
   white-space: nowrap;
   flex: 1 1 auto;
+  min-height: 44px;
+  padding: 0 11px;
+  font-size: 13px;
+}
+.ex,
+.sets tr {
+  scroll-margin-bottom: calc(var(--dock-h, 200px) + 24px);
+}
+@media (max-width: 420px) {
+  .ex-foot {
+    padding: 2px 8px 10px;
+    gap: 5px;
+  }
+  .ex-foot .btn {
+    min-height: 44px;
+    padding: 0 9px;
+    font-size: 12.5px;
+    gap: 5px;
+  }
 }
 .btn svg {
   width: 18px;
@@ -241,10 +260,79 @@
   pointer-events: none !important;
   user-select: none !important;
 }
+body.has-modal-page #app[inert],
+body.has-modal-page #nav[inert],
+body.has-modal-page #side-panel[inert],
+body.has-modal-page #rest-root[inert],
+body.has-page #app[inert],
+body.has-page #nav[inert] {
+  visibility: hidden !important;
+}
 .page.page-modal {
   left: 0 !important;
   right: 0 !important;
   z-index: 80 !important;
+}
+/* Onboarding 20s recommender: compact Q1-Q6 + sticky bottom action bar above fold */
+.page-in:has(.onb-sticky-bar) {
+  padding-bottom: 0;
+}
+.onb-quiz {
+  margin: 6px 0 8px;
+  padding: 10px 12px;
+}
+.onb-q {
+  margin-bottom: 6px;
+}
+.onb-q.onb-q-last {
+  margin-bottom: 0;
+}
+.onb-q label.f {
+  margin: 0 0 4px;
+  font-size: 11.5px;
+}
+.onb-chips {
+  gap: 6px;
+}
+.onb-chips .chip {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 4px 11px;
+  font-size: 12.5px;
+}
+.onb-sticky-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 12;
+  background: var(--s1);
+  border-top: 1px solid var(--line);
+  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.45);
+  margin: 0 -16px;
+  padding: 8px 16px calc(8px + var(--safe-b));
+}
+[data-theme="light"] .onb-sticky-bar {
+  box-shadow: 0 -6px 20px rgba(15, 23, 42, 0.08);
+}
+.onb-sticky-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  font-size: 13px;
+  line-height: 1.25;
+}
+.onb-sticky-meta .badge {
+  white-space: nowrap;
+  flex: none;
+}
+.onb-sticky-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.onb-sticky-actions .btn {
+  min-height: 44px;
+  padding: 0 14px;
 }
 body.kb-in-table .dock {
   display: none !important;
@@ -383,6 +471,22 @@ body.kb-in-dock .dock-plates {
     padding-right: 10px;
     gap: 8px;
   }
+  .onb-quiz {
+    padding: 8px 10px;
+  }
+  .onb-chips {
+    gap: 5px;
+  }
+  .onb-chips .chip {
+    padding: 4px 9px;
+    font-size: 12px;
+  }
+  .onb-sticky-bar {
+    margin-left: -10px;
+    margin-right: -10px;
+    padding-left: 10px;
+    padding-right: 10px;
+  }
   .topbar h1 {
     font-size: 23px;
   }
@@ -441,16 +545,17 @@ body.kb-in-dock .dock-plates {
     width: 42px;
     height: 42px;
   }
-  /* One-Tap Dock ergonomic touch targets (>=38px wide x 54px tall on 360px) */
+  /* One-Tap Dock ergonomic touch targets (>=38px wide x 54px tall on 360px, compact <=198px with rest timer) */
   .dock {
-    padding: 6px 8px calc(6px + var(--safe-b));
+    padding: 4px 8px calc(4px + var(--safe-b));
   }
   .dock-head {
     gap: 6px;
-    margin-bottom: 5px;
+    margin-bottom: 3px;
+    line-height: 1.2;
   }
   .dock-head b {
-    font-size: 13.5px;
+    font-size: 13px;
     max-width: none;
   }
   .dock-main {
@@ -485,29 +590,48 @@ body.kb-in-dock .dock-plates {
   }
   .drir {
     gap: 4px;
-    margin-top: 5px;
+    margin-top: 4px;
   }
   .drir button {
     min-width: 0;
-    min-height: 44px;
+    min-height: 34px;
     padding: 0 4px;
     font-size: 12.5px;
   }
-  .drir .dock-plate-btn {
-    width: 44px;
-    min-width: 44px;
-    min-height: 44px;
+  .dock-plates {
+    margin-top: 4px;
+  }
+  .dock-plate-strip {
+    min-height: 32px;
+    padding: 2px 8px;
+    font-size: 11.5px;
+  }
+  .dock-plate-drawer {
+    margin-top: 3px;
+    padding: 5px 8px;
+  }
+  .dock-plate-drawer .dp-bars {
+    gap: 4px;
+    margin-bottom: 4px;
+  }
+  .dock-plate-drawer .dp-bars button {
+    min-height: 28px;
+    padding: 0 7px;
+    font-size: 11px;
+  }
+  .dock-plate-drawer .dp-full-btn {
+    min-height: 28px;
   }
   .dock-rest {
     gap: 5px;
-    padding: 4px 8px;
-    margin-bottom: 6px;
+    padding: 2px 8px;
+    margin: 0 0 3px;
   }
   .dock-rest b {
-    font-size: 18px;
+    font-size: 16px;
   }
   .dock-rest .btn {
-    min-height: 36px;
+    min-height: 30px;
     padding: 0 8px;
     font-size: 12px;
   }
@@ -614,6 +738,12 @@ body.kb-in-dock .dock-plates {
     padding-left: 28px;
     padding-right: 28px;
   }
+  .onb-sticky-bar {
+    margin-left: -28px;
+    margin-right: -28px;
+    padding-left: 28px;
+    padding-right: 28px;
+  }
 
   /* Responsive 2-column grids for iPad / Android Tablets / Galaxy Z Fold */
   .dashboard-2col {
@@ -703,6 +833,12 @@ body.kb-in-dock .dock-plates {
     padding: 0 36px calc(140px + var(--safe-b));
   }
   .page-head {
+    margin-left: -36px;
+    margin-right: -36px;
+    padding-left: 36px;
+    padding-right: 36px;
+  }
+  .onb-sticky-bar {
     margin-left: -36px;
     margin-right: -36px;
     padding-left: 36px;
@@ -938,12 +1074,13 @@ body.hud-mode .rest .btn {
   body:not(.hud-mode) .drir {
     margin-top: 4px;
   }
-  body:not(.hud-mode) .drir button,
-  body:not(.hud-mode) .drir .dock-plate-btn {
-    min-height: 36px;
+  body:not(.hud-mode) .drir button {
+    min-height: 32px;
   }
   body:not(.hud-mode) .dock-plate-strip {
-    display: none;
+    min-height: 30px;
+    padding: 2px 8px;
+    font-size: 11.5px;
   }
 }
 

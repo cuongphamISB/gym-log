@@ -58,6 +58,9 @@
           for (const k of ['nameEn', 'equipment', 'equipmentTags', 'loadMode', 'movementPattern', 'secondaryMuscles', 'substitutes', 'category', 'mechanic', 'force', 'subMuscles', 'barType', 'aliases', 'externalIds']) {
             if (e[k] !== undefined && cur[k] === undefined) cur[k] = clone(e[k]);
           }
+          for (const k of ['mechanic', 'force', 'subMuscles', 'barType', 'aliases', 'externalIds', 'category']) {
+            if (e[k] !== undefined) cur[k] = clone(e[k]);
+          }
           if (e.loadMode === 'assisted_counterweight' && cur.loadMode !== 'assisted_counterweight') cur.loadMode = 'assisted_counterweight';
           if (Array.isArray(cur.muscles) && Array.isArray(e.muscles) && cur.muscles.some(m => !MUSCLES.includes(m))) {
             cur.muscles = clone(e.muscles);
@@ -103,26 +106,34 @@
     const ex = resolveExMeta(dbOrEx, item);
     if (!ex) return false;
     if (ex.loadMode === 'assisted_band') return true;
+    if (ex.loadMode && ex.loadMode !== 'bodyweight_plus') return false;
+    if (ex.type !== 'band' && ex.equipment !== 'band') return false;
     const nm = String((ex.name || '') + ' ' + (ex.nameEn || ''));
-    return (ex.type === 'band' || ex.equipment === 'band') && ASSISTED_CW_RE.test(nm);
+    return ASSISTED_CW_RE.test(nm);
   }
   function isAssisted(dbOrEx, item) {
     const ex = resolveExMeta(dbOrEx, item);
     if (!ex) return false;
     if (ex.loadMode === 'assisted_counterweight') return true;
-    if (ex.loadMode === 'assisted_band' || ex.type === 'band' || ex.equipment === 'band') return false;
+    if (ex.loadMode || ex.type === 'band' || ex.equipment === 'band') return false;
     if (ex.id === 'mach-assisted-pullup' || ex.id === 'mach-assisted-dip') return true;
     if (item && (item.exerciseId === 'mach-assisted-pullup' || item.exerciseId === 'mach-assisted-dip')) return true;
     const nm = String(((ex && (ex.name || ex.nameEn)) || '') + ' ' + ((item && item.name) || ''));
     return ASSISTED_CW_RE.test(nm) && !/pistol/i.test(nm);
   }
 
+  // Normalize assisted counterweight magnitude (accepts user-entered "-25" as 25kg counterweight).
+  function assistVal(v) {
+    const k = num(v);
+    return k === null ? null : Math.abs(k);
+  }
+
   // Net effective load lifted per rep (handles assisted counterweight = BW - assistKg and BW + added >= 0).
   function effectiveKg(s, type, bodyKg, exOrItem) {
     if (!s) return null;
     if (isAssisted(exOrItem)) {
-      const assistKg = num(s.kg);
-      if (assistKg === null || assistKg < 0) return null;
+      const assistKg = assistVal(s.kg);
+      if (assistKg === null) return null;
       const bw = recentBodyWeight(bodyKg);
       if (!(bw > 0)) return null;
       return Math.max(0, round1(bw - assistKg));
@@ -177,7 +188,8 @@
     const p = [];
     const kg = num(s.kg);
     if (isAssisted(exOrItem)) {
-      return `-${kg ?? '–'}kg (Trợ lực) × ${num(s.reps) ?? '–'}${num(s.rir) !== null ? ' · RIR ' + num(s.rir) : ''}`;
+      const ak = assistVal(s.kg);
+      return `-${ak ?? '–'}kg (Trợ lực) × ${num(s.reps) ?? '–'}${num(s.rir) !== null ? ' · RIR ' + num(s.rir) : ''}`;
     }
     switch (type) {
       case 'cardio':
@@ -409,19 +421,21 @@
     const compute = (list, ex) => {
       if (!list || !list.length) return { e1rm: null, kg: null, reps: null, minAssist: null, repsAtMinAssist: null };
       const assisted = isAssisted(ex);
+      const exHasNonAssMode = !!(ex && ex.loadMode && !assisted);
       let e = null, kg = null, reps = null, minAssist = null, repsAtMinAssist = null;
       for (let i = 0; i < list.length; i++) {
         const { workout, item } = list[i];
-        const isAss = assisted || isAssisted(ex, item);
+        const isAss = assisted || (!exHasNonAssMode && isAssisted(ex, item));
         const bw = (item.type === 'bodyweight' || isAss) ? recentBodyWeight(db, workout.date) : null;
+        const itemRepFloor = (item.target && item.target.repLow) || 5;
         for (const s of item.sets) {
           if (!isWork(s)) continue;
           const v = e1rm(s, item.type, bw, isAss ? (ex || item) : ex);
           if (v !== null && (e === null || v > e)) e = v;
-          const k = num(s.kg);
+          const k = isAss ? assistVal(s.kg) : num(s.kg);
           const r = setReps(s, item.type);
           if (isAss) {
-            if (k !== null && k >= 0 && r !== null && r >= 1) {
+            if (k !== null && r !== null && r >= itemRepFloor) {
               if (minAssist === null || k < minAssist) { minAssist = k; repsAtMinAssist = r; }
               else if (k === minAssist && (repsAtMinAssist === null || r > repsAtMinAssist)) repsAtMinAssist = r;
             }
@@ -452,17 +466,21 @@
     const assisted = isAssisted(ex, item);
     const b = bests(db, item.exerciseId, workout.id);
     const bw = (item.type === 'bodyweight' || assisted) ? recentBodyWeight(db, workout.date) : null;
-    // also compare with earlier sets in this same workout
-    for (const it of workout.items) {
+    const repFloor = (item.target && item.target.repLow) || 5;
+    const minRepsReq = assisted ? (bw ? repFloor : Math.max(repFloor, b.repsAtMinAssist || repFloor)) : 1;
+    // also compare with earlier qualifying sets in this same workout
+    outer: for (const it of workout.items) {
       if (it.exerciseId !== item.exerciseId) continue;
       for (const s of it.sets) {
-        if (s === set || !isWork(s)) continue;
+        if (s === set) break outer;
+        if (!isWork(s)) continue;
         const v = e1rm(s, it.type, bw, ex); if (v !== null && (b.e1rm === null || v > b.e1rm)) b.e1rm = v;
-        const k = num(s.kg);
+        const k = assisted ? assistVal(s.kg) : num(s.kg);
         const r = setReps(s, it.type);
         if (assisted) {
-          if (k !== null && k >= 0 && r !== null && r >= 1 && (b.minAssist === null || k < b.minAssist)) {
-            b.minAssist = k; b.repsAtMinAssist = r;
+          if (k !== null && r !== null && r >= minRepsReq) {
+            if (b.minAssist === null || k < b.minAssist) { b.minAssist = k; b.repsAtMinAssist = r; }
+            else if (k === b.minAssist && (b.repsAtMinAssist === null || r > b.repsAtMinAssist)) b.repsAtMinAssist = r;
           }
         } else {
           if (k !== null && (b.kg === null || k > b.kg)) b.kg = k;
@@ -473,12 +491,10 @@
     const hasHistory = exerciseHistory(db, item.exerciseId, workout.id).length > 0;
     if (!hasHistory) return [];
     const out = [];
-    const v = e1rm(set, item.type, bw, ex), k = num(set.kg), r = setReps(set, item.type);
+    const v = e1rm(set, item.type, bw, ex), k = assisted ? assistVal(set.kg) : num(set.kg), r = setReps(set, item.type);
     if (assisted) {
-      const repFloor = (item.target && item.target.repLow) || 5;
       if (v !== null && b.e1rm !== null && v > b.e1rm) out.push({ kind: 'e1rm', value: v, prev: b.e1rm });
-      const minRepsReq = bw ? repFloor : Math.max(repFloor, b.repsAtMinAssist || repFloor);
-      if (k !== null && k >= 0 && b.minAssist !== null && k < b.minAssist && r !== null && r >= minRepsReq) {
+      if (k !== null && b.minAssist !== null && k < b.minAssist && r !== null && r >= minRepsReq) {
         out.push({ kind: 'assist_min', value: k, prev: b.minAssist });
       }
       return out;
@@ -499,7 +515,7 @@
     const assisted = isAssisted(exMeta, entry.item);
     const reps = work.map(s => setReps(s, type) || 0);
     const minReps = Math.min(...reps);
-    const kgs = work.map(s => num(s.kg)).filter(v => v !== null);
+    const kgs = work.map(s => assisted ? assistVal(s.kg) : num(s.kg)).filter(v => v !== null);
     const load = assisted
       ? (kgs.length ? Math.min(...kgs) : 0)
       : (kgs.length ? Math.max(...kgs) : 0);
@@ -553,7 +569,16 @@
     const latestLoad = latest.load;
     const isDb = !assisted && (type === 'unilateral' || isDumbbellName(item.name, ex));
     const owned = isDb ? ownedDumbbells(db) : [];
-    const step = assisted ? Math.max(kgStep, 2.5) : (isDb ? Math.max(kgStep, 1) : kgStep);
+    const loadMode = ex && ex.loadMode ? ex.loadMode : null;
+    const isCommercialStep = assisted
+      || loadMode === 'barbell_total'
+      || loadMode === 'stack'
+      || loadMode === 'bodyweight_plus'
+      || (ex && (ex.equipment === 'barbell' || ex.equipment === 'machine' || ex.equipment === 'cable'));
+    const customBarbellStep = num(opts.barbellStep) || num(db && db.settings && db.settings.barbellStep);
+    const step = isCommercialStep
+      ? (customBarbellStep || Math.max(kgStep, 2.5))
+      : (isDb ? Math.max(kgStep, 1) : kgStep);
     const fmtLoad = k => assisted ? `-${k}kg trợ lực` : (k ? `${k}kg` : 'mức cũ');
 
     // 1. Multi-session stall / auto-deload detector (deloadMisses consecutive BELOW_FLOOR sessions)
@@ -755,10 +780,16 @@
       const wk = weekStart(w.date);
       if (!out[wk]) continue;
       for (const it of w.items) {
-        const ms = (exMap[it.exerciseId] && exMap[it.exerciseId].muscles) || [];
+        const ex = exMap[it.exerciseId];
+        const ms = (ex && ex.muscles) || [];
         const n = it.sets.filter(isWork).length;
         if (!n || it.type === 'cardio') continue;
-        ms.forEach((m, i) => { out[wk][m] = (out[wk][m] || 0) + n * (i === 0 ? 1 : 0.5); });
+        const priSub = (ex && ex.subMuscles && Array.isArray(ex.subMuscles.primary)) ? ex.subMuscles.primary : [];
+        const skipPrimary = priSub.length > 0 && priSub.every(sm => sm === 'adductors' || sm === 'forearms');
+        ms.forEach((m, i) => {
+          if (i === 0 && skipPrimary && (m === 'Đùi trước' || m === 'Tay trước')) return;
+          out[wk][m] = (out[wk][m] || 0) + n * (i === 0 ? 1 : 0.5);
+        });
       }
     }
     return out;
@@ -773,7 +804,7 @@
       let best = null, top = null;
       for (const s of item.sets.filter(isWork)) {
         const v = e1rm(s, item.type, bw, ex || item); if (v !== null && (best === null || v > best)) best = v;
-        const k = num(s.kg);
+        const k = isAss ? assistVal(s.kg) : num(s.kg);
         if (k !== null) {
           if (isAss) { if (top === null || k < top) top = k; }
           else if (top === null || k > top) top = k;
@@ -797,8 +828,8 @@
   function csvCell(v) {
     if (v === null || v === undefined) return '';
     let s = String(v);
-    // Neutralize spreadsheet CSV formula injection (=, +, -, @, tab, CR) on string cells
-    if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) {
+    // Neutralize spreadsheet CSV formula injection (including leading whitespace before =, +, -, @, tab, CR) on string cells
+    if (typeof v === 'string' && /^\s*[=+\-@\t\r]/.test(s)) {
       s = "'" + s;
     }
     return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
