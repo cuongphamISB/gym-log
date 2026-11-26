@@ -66,12 +66,17 @@
   let db = null, aiKey = '', persisted = null, installEvt = null, miSession = null;
   const miOn = () => !!(miSession && window.MiSync && MiSync.capacitorHttp());
   const ui = {
-    dock: null, lastRir: {}, openItems: {}, scrollMem: {}, tabScroll: {}, tab: 'today', stack: [],
+    dock: null, lastRir: {}, openItems: {}, openNotes: {}, scrollMem: {}, tabScroll: {}, tab: 'today', stack: [],
     sleep: null, libSeg: 'ex', libQ: '', libEq: 'all', pickQ: '', pickEq: 'all', progEx: null, progCat: 'all',
     coachBusy: false, coachResult: null, hudMode: false, sideOpen: false,
     plate: { kg: 60, bar: 'olympic', itemId: null, workoutId: null },
+    dockPlatesOpen: false, dockPlateBar: null,
     swapEq: 'all', onbState: null, csvPreview: null, csvUnit: 'auto',
   };
+  const MODAL_PAGE_TYPES = new Set(['onboarding', 'settings', 'plates', 'swap', 'finish', 'csvImport', 'miLogin']);
+  let lastModalOpener = null, lastModalKey = '';
+  let _dockResizeObs = null;
+  let _lastDockTickAt = 0, _lastRowTickKey = '', _lastRowTickAt = 0;
   let rest = null; // {endAt,total,label,alerted}
   let wakeLock = null, audioCtx = null;
   const save = () => { if (db) L.bumpRev(db); Store.saveSoon(db); };
@@ -138,26 +143,131 @@
       if (_renderQueued) { _renderQueued = false; render(); }
     }
   }
+  function setBgIsolated(el, isolated) {
+    if (!el) return;
+    if (isolated) {
+      el.setAttribute('aria-hidden', 'true');
+      if ('inert' in el) el.inert = true;
+      else el.setAttribute('inert', '');
+    } else {
+      el.removeAttribute('aria-hidden');
+      if ('inert' in el) el.inert = false;
+      el.removeAttribute('inert');
+    }
+  }
+  function syncModalIsolation() {
+    const appEl = $('#app'), navEl = $('#nav'), spEl = $('#side-panel'), pageRoot = $('#page-root'), restEl = $('#rest-root');
+    const igOpen = !!document.getElementById('ig-sheet-backdrop');
+    const pageEl = pageRoot && pageRoot.firstElementChild;
+    const t = top();
+    const isModal = !!(pageEl && t && MODAL_PAGE_TYPES.has(t.type));
+    document.body.classList.toggle('has-modal-page', isModal || igOpen);
+
+    if (igOpen) {
+      setBgIsolated(appEl, true);
+      setBgIsolated(navEl, true);
+      setBgIsolated(spEl, true);
+      setBgIsolated(pageRoot, true);
+      setBgIsolated(restEl, true);
+      return;
+    }
+    setBgIsolated(pageRoot, false);
+    if (pageEl) {
+      const vw = typeof window !== 'undefined' ? window.innerWidth : 360;
+      setBgIsolated(appEl, true);
+      setBgIsolated(navEl, isModal || vw < 768);
+      setBgIsolated(spEl, isModal || (vw < 1180 && !ui.sideOpen));
+      setBgIsolated(restEl, isModal);
+      return;
+    }
+    setBgIsolated(appEl, false);
+    setBgIsolated(navEl, false);
+    setBgIsolated(spEl, false);
+    setBgIsolated(restEl, false);
+  }
+  if (typeof window !== 'undefined') window._syncModalIsolation = syncModalIsolation;
+
+  function observeDockHeight() {
+    const root = $('#page-root');
+    const dockEl = root && root.querySelector('.dock');
+    if (_dockResizeObs) { _dockResizeObs.disconnect(); _dockResizeObs = null; }
+    if (!dockEl || !root) { if (root) root.style.removeProperty('--dock-h'); return; }
+    const syncH = () => {
+      const h = Math.ceil(dockEl.getBoundingClientRect().height || 0);
+      if (h > 0) root.style.setProperty('--dock-h', h + 'px');
+    };
+    syncH();
+    if (typeof ResizeObserver !== 'undefined') {
+      _dockResizeObs = new ResizeObserver(syncH);
+      _dockResizeObs.observe(dockEl);
+    }
+  }
+
   function renderPage() {
     const root = $('#page-root');
     const t = top();
-    if (!t) { const el = root.firstElementChild; if (el) ui.scrollMem[el.dataset.key] = el.scrollTop; root.innerHTML = ''; document.body.style.overflow = ''; return; }
+    if (!t) {
+      const el = root.firstElementChild;
+      if (el) ui.scrollMem[el.dataset.key] = el.scrollTop;
+      root.innerHTML = '';
+      document.body.style.overflow = '';
+      observeDockHeight();
+      syncModalIsolation();
+      if (lastModalKey && lastModalOpener && lastModalOpener.isConnected && !lastModalOpener.closest('[inert]') && typeof lastModalOpener.focus === 'function') {
+        try { lastModalOpener.focus({ preventScroll: true }); } catch (_) { /* ignore */ }
+      }
+      lastModalKey = '';
+      lastModalOpener = null;
+      return;
+    }
     document.body.style.overflow = 'hidden';
     const key = t.type + ':' + (t.id || '');
     const fn = PAGES[t.type];
-    if (!fn) { root.innerHTML = ''; return; }
+    if (!fn) { root.innerHTML = ''; syncModalIsolation(); return; }
+    const isModal = MODAL_PAGE_TYPES.has(t.type);
+    const isNewKey = key !== lastModalKey;
+    if (isModal && isNewKey && !lastModalKey) {
+      lastModalOpener = document.activeElement;
+    }
     let el = root.firstElementChild;
     const html = `<div class="page-in">${fn(t)}</div>`;
-    if (el && el.dataset.key === key) { const st = el.scrollTop; el.innerHTML = html; el.scrollTop = st; }
-    else {
+    if (el && el.dataset.key === key) {
+      const st = el.scrollTop;
+      el.classList.toggle('page-modal', isModal);
+      if (isModal) {
+        el.setAttribute('role', 'dialog');
+        el.setAttribute('aria-modal', 'true');
+        el.setAttribute('aria-labelledby', 'pageDialogTitle');
+        el.setAttribute('tabindex', '-1');
+      } else {
+        el.removeAttribute('role');
+        el.removeAttribute('aria-modal');
+        el.removeAttribute('aria-labelledby');
+        el.removeAttribute('tabindex');
+      }
+      el.innerHTML = html;
+      el.scrollTop = st;
+    } else {
       if (el) ui.scrollMem[el.dataset.key] = el.scrollTop;
-      root.innerHTML = `<div class="page" data-key="${esc(key)}">${html}</div>`;
+      const modalAttrs = isModal ? ' role="dialog" aria-modal="true" aria-labelledby="pageDialogTitle" tabindex="-1"' : '';
+      root.innerHTML = `<div class="page${isModal ? ' page-modal' : ''}" data-key="${esc(key)}"${modalAttrs}>${html}</div>`;
       const st = ui.scrollMem[key]; if (st) root.firstElementChild.scrollTop = st;
     }
     if (t.type === 'shareCard') renderSharePreviewCanvas(t.id);
+    observeDockHeight();
+    syncModalIsolation();
+    if (isModal && isNewKey) {
+      lastModalKey = key;
+      const dlg = root.firstElementChild;
+      if (dlg && typeof dlg.focus === 'function') {
+        try { dlg.focus({ preventScroll: true }); } catch (_) { /* ignore */ }
+      }
+    } else if (!isModal) {
+      lastModalKey = '';
+    }
   }
   function head(title, sub, right = '') {
-    return `<div class="page-head"><button class="iconbtn" data-act="back" aria-label="${esc(tr('common.back'))}">${I.back}</button><div class="t"><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</div>${right}</div>`;
+    return `<div class="page-head"><button class="iconbtn" data-act="back" aria-label="${esc(tr('common.back'))}">${I.back}</button><div class="t"><b id="pageDialogTitle">${title}</b>${sub ? `<small>${sub}</small>` : ''}</div>${right}</div>`;
   }
   function thumb(ex, cls = '') {
     if (ex && ex.image) return `<img src="${esc(ex.image)}" alt="" loading="lazy" class="${cls}">`;
@@ -185,14 +295,14 @@
     let h = !wide ? `<div class="between"><b>${esc(tr('nav.inspector'))}</b><button class="iconbtn" data-act="closeSide" aria-label="${esc(tr('common.close'))}">${I.x}</button></div>` : '';
 
     // 1. Live Rest Timer / Quick Starter
-    h += `<div class="card"><div class="between" style="margin-bottom:8px"><b>${esc(tr('side.restTimer'))}</b>${rest ? `<button class="tiny" style="color:var(--acc);font-weight:700" data-act="restStop">${esc(tr('dock.skip'))}</button>` : ''}</div>`;
+    h += `<div class="card"><div class="between" style="margin-bottom:8px"><b>${esc(tr('side.restTimer'))}</b>${rest ? `<button class="tiny" style="color:var(--acc);font-weight:700;min-height:44px;padding:0 8px" data-act="restStop">${esc(tr('dock.skip'))}</button>` : ''}</div>`;
     if (rest) {
       h += `<div class="between" style="align-items:baseline"><b class="num" id="sideRestClock" style="font-size:32px;color:var(--acc)">0:00</b><span class="small muted ellipsis">${esc(rest.label || '')}</span></div>
         <div class="mbar" style="display:block;margin:8px 0"><div class="track"><div class="fill" id="sideRestBar" style="width:100%"></div></div></div>
         <div class="grid2"><button class="btn sm" data-act="restAdj" data-v="-15">−15s</button><button class="btn sm" data-act="restAdj" data-v="15">+15s</button></div>`;
     } else {
       h += `<p class="tiny muted" style="margin:0 0 8px">${esc(tr('side.restIdle'))}</p>
-        <div class="chips">${[45, 60, 90, 120, 180].map(sec => `<button class="chip" data-act="quickRest" data-sec="${sec}">${sec}s</button>`).join('')}</div>`;
+        <div class="row wrap" style="gap:8px">${[45, 60, 90, 120, 180].map(sec => `<button class="chip" data-act="quickRest" data-sec="${sec}">${sec}s</button>`).join('')}</div>`;
     }
     h += `</div>`;
 
@@ -205,9 +315,9 @@
       }
       if (GymTools) {
         const dKg = (ui.dock && L.num(ui.dock.kg)) || ui.plate.kg || 20;
-        const bar = (cur && isDbItem(cur.it)) ? 'spinlock' : ui.plate.bar;
+        const bar = cur ? barTypeForItem(cur.it) : ui.plate.bar;
         const pRes = GymTools.calcPlates(dKg, { bar, db, lang: curLang() });
-        h += `<div class="card"><div class="between" style="margin-bottom:8px"><b>${esc(tr('side.plateCalc'))}</b><button class="tiny" style="color:var(--acc);font-weight:700" data-act="plates" ${cur ? `data-item="${esc(cur.it.id)}"` : ''}>${esc(tr('common.edit'))} ›</button></div>${pRes.svg}</div>`;
+        h += `<div class="card"><div class="between" style="margin-bottom:8px"><b>${esc(tr('side.plateCalc'))}</b><button class="tiny" style="color:var(--acc);font-weight:700;min-height:44px;padding:0 8px" data-act="plates" ${cur ? `data-item="${esc(cur.it.id)}"` : ''}>${esc(tr('common.edit'))} ›</button></div>${pRes.svg}</div>`;
       }
     } else if (t && t.type === 'exercise' && exMap()[t.id] && BodyMap) {
       const ex = exMap()[t.id];
@@ -228,10 +338,13 @@
       }
     }
     sp.innerHTML = h;
+    syncModalIsolation();
   }
   if (typeof window !== 'undefined' && window.matchMedia) {
     const mq = window.matchMedia('(min-width: 1180px)');
     if (mq.addEventListener) mq.addEventListener('change', () => { if (db) renderSidePanel(); });
+    const mqTab = window.matchMedia('(min-width: 768px)');
+    if (mqTab.addEventListener) mqTab.addEventListener('change', () => { if (db) syncModalIsolation(); });
   }
 
   // ---------- TODAY ----------
@@ -305,7 +418,7 @@
         ['mid', tr('today.sleepMidLabel'), tr('today.sleepMidRange'), tr('today.sleepMidTip')],
         ['low', tr('today.sleepLowLabel'), tr('today.sleepLowRange'), tr('today.sleepLowTip')],
       ];
-      leftCol += `<div class="section-t"><h2>${esc(tr('today.lastNightSleep'))}</h2></div><div class="grid3">` + sleepOpts.map(([k, l0, l1]) => `<button class="chip ${ui.sleep === k ? 'on' : ''}" style="flex-direction:column;min-height:52px;border-radius:14px;justify-content:center;gap:0" data-act="sleep" data-v="${k}"><span>${esc(l0)}</span><span class="tiny" style="opacity:.7">${esc(l1)}</span></button>`).join('') + `</div>`;
+      leftCol += `<div class="section-t"><h2>${esc(tr('today.lastNightSleep'))}</h2></div><div class="grid3">` + sleepOpts.map(([k, l0, l1]) => `<button class="chip ${ui.sleep === k ? 'on' : ''}" style="flex-direction:column;min-height:52px;border-radius:14px;justify-content:center;gap:0" data-act="sleep" data-v="${k}"><span>${esc(l0)}</span><span class="tiny muted">${esc(l1)}</span></button>`).join('') + `</div>`;
       if (ui.sleep) {
         const hit = sleepOpts.find(x => x[0] === ui.sleep);
         if (hit) leftCol += `<p class="small" style="margin:8px 2px 0;color:${ui.sleep === 'good' ? 'var(--ok)' : 'var(--pr)'}">${esc(hit[3])}</p>`;
@@ -380,13 +493,13 @@
     if (!t.kcal) h += `<p class="small muted" style="margin-top:0">${esc(tr('nut.setupHint'))}</p>`;
     h += meter(tr('nut.kcal'), it.kcal, t.kcal, 'kcal') + meter(tr('nut.protein'), it.protein, t.protein, 'g');
     h += `<div class="row" style="margin-top:10px;gap:8px"><input class="inp num" id="nKcal" inputmode="numeric" placeholder="kcal" style="flex:1;min-width:0"><input class="inp num" id="nP" inputmode="numeric" placeholder="${esc(tr('nut.proteinPh'))}" style="flex:1;min-width:0"><button class="btn pri" data-act="addFood" style="padding:0 14px">＋</button></div>
-      <input class="inp" id="nLabel" placeholder="${esc(tr('nut.foodPh'))}" style="margin-top:8px;min-height:40px">`;
+      <input class="inp" id="nLabel" placeholder="${esc(tr('nut.foodPh'))}" style="margin-top:8px">`;
     const fav = {};
     for (const dd of Object.values((db.nutrition && db.nutrition.days) || {})) for (const e of dd.entries || []) { if (!e.label) continue; const k = e.label.toLowerCase(); (fav[k] = fav[k] || { label: e.label, kcal: e.kcal, p: e.p, n: 0 }).n++; }
     const favs = Object.values(fav).sort((a, b) => b.n - a.n).slice(0, 8);
     if (favs.length) h += `<div class="chips" style="margin-top:10px">${favs.map((f, i) => `<button class="chip" data-act="addFav" data-i="${i}">＋ ${esc(f.label)} <span class="dim">${L.num(f.kcal) || 0}</span></button>`).join('')}</div>`;
     ui.favs = favs;
-    if (it.entries.length) h += `<div style="margin-top:8px">${it.entries.map((e, i) => `<div class="between small" style="padding:6px 0;border-top:1px solid var(--line)"><span class="grow ellipsis">${esc(e.label || tr('nut.mealN', { n: i + 1 }))} <span class="dim">${e.t ? new Date(e.t).toLocaleTimeString(loc(), { hour: '2-digit', minute: '2-digit' }) : ''}</span></span><span class="num">${L.num(e.kcal) || 0} kcal · ${L.num(e.p) || 0}g</span><button class="iconbtn" style="width:30px;height:30px;margin-left:8px;border-radius:9px" data-act="rmFood" data-i="${i}" aria-label="${esc(tr('common.delete'))}">${I.x}</button></div>`).join('')}</div>`;
+    if (it.entries.length) h += `<div style="margin-top:8px">${it.entries.map((e, i) => `<div class="between small" style="padding:6px 0;border-top:1px solid var(--line)"><span class="grow ellipsis">${esc(e.label || tr('nut.mealN', { n: i + 1 }))} <span class="dim">${e.t ? new Date(e.t).toLocaleTimeString(loc(), { hour: '2-digit', minute: '2-digit' }) : ''}</span></span><span class="num">${L.num(e.kcal) || 0} kcal · ${L.num(e.p) || 0}g</span><button class="iconbtn" style="width:44px;height:44px;margin-left:8px;border-radius:11px" data-act="rmFood" data-i="${i}" aria-label="${esc(tr('common.delete'))}">${I.x}</button></div>`).join('')}</div>`;
     if (t.tdee) h += `<p class="tiny dim" style="margin:8px 0 0">${esc(tr('nut.tdeeLine', { kcal: t.tdee.value, method: t.tdee.method }))}${t.trend !== null ? esc(tr('nut.trendPart', { trend: (t.trend > 0 ? '+' : '') + t.trend })) : ''}</p>`;
     h += autoTuneSummaryBlock(date);
     return h + `</div>`;
@@ -531,23 +644,27 @@
   }
   function exerciseProgress(exId) {
     const ex = exMap()[exId]; if (!ex) return '';
+    const assisted = L.isAssisted(ex);
     const hist = L.exerciseHistory(db, exId).reverse();
     const b = L.bests(db, exId);
     const hasWeightedBw = ex.type === 'bodyweight' && b.e1rm !== null;
     const [k, label] = metricFor(ex.type, hasWeightedBw);
     const pts = hist.map(({ workout, item }) => {
       const work = item.sets.filter(L.isWork);
-      const bw = item.type === 'bodyweight' ? L.recentBodyWeight(db, workout.date) : null;
+      const bw = (item.type === 'bodyweight' || assisted) ? L.recentBodyWeight(db, workout.date) : null;
       let y = null;
       for (const s of work) {
-        const v = k === 'e1rm' ? L.e1rm(s, item.type, bw) : k === 'reps' ? L.setReps(s, item.type) : L.num(s[k]);
+        const v = k === 'e1rm' ? L.e1rm(s, item.type, bw, ex) : k === 'reps' ? L.setReps(s, item.type) : L.num(s[k]);
         if (v !== null && (y === null || v > y)) y = v;
       }
       return { x: workout.date, y };
     }).filter(p => p.y !== null);
     let h = `<div class="between"><b>${esc(exTitle(ex))}</b><span class="tiny muted">${esc(label)}</span></div>`;
     h += pts.length > 1 ? lineChart(pts.slice(-24), '') : `<p class="small muted">${esc(tr('progress.need2Sessions'))}</p>`;
-    h += `<div class="grid3" style="margin-top:8px">${[[tr('progress.bestE1rm'), b.e1rm && b.e1rm + ' kg'], [tr('progress.bestKg'), b.kg && (ex.type === 'bodyweight' ? '+' : '') + b.kg + ' kg'], [tr('progress.bestReps'), b.reps]].map(([a, v]) => `<div><div class="tiny muted">${esc(a)}</div><b class="num">${esc(v || '—')}</b></div>`).join('')}</div>`;
+    const kgStat = assisted
+      ? [isEn() ? 'Min Assist' : 'Trợ lực thấp nhất', b.minAssist !== null && b.minAssist !== undefined ? `-${b.minAssist} kg` : null]
+      : [tr('progress.bestKg'), b.kg && (ex.type === 'bodyweight' ? '+' : '') + b.kg + ' kg'];
+    h += `<div class="grid3" style="margin-top:8px">${[[tr('progress.bestE1rm'), b.e1rm && b.e1rm + ' kg'], kgStat, [tr('progress.bestReps'), b.reps]].map(([a, v]) => `<div><div class="tiny muted">${esc(a)}</div><b class="num">${esc(v || '—')}</b></div>`).join('')}</div>`;
     return h;
   }
   function lineChart(pts) {
@@ -616,7 +733,8 @@
   PAGES.onboarding = () => {
     if (!ProgramsPro) return head('Onboarding');
     if (!ui.onbState) ui.onbState = ProgramsPro.defaultOnboardingState(db);
-    return ProgramsPro.renderOnboardingPage(Object.assign({ exercises: db.exercises, db }, ui.onbState), curLang());
+    const showBack = !!(db && db.settings && db.settings.onboardingDone);
+    return ProgramsPro.renderOnboardingPage(Object.assign({ exercises: db.exercises, db, showBack }, ui.onbState), curLang());
   };
 
   PAGES.muscleTargets = () => {
@@ -629,7 +747,7 @@
       const lo = Array.isArray(cur) ? cur[0] : (cur.min ?? def.min);
       const hi = Array.isArray(cur) ? cur[1] : (cur.max ?? def.max);
       h += `<div class="between" style="padding:8px 0;border-bottom:1px solid var(--line)"><b class="small" style="min-width:96px">${esc(mName(m))}</b>
-        <div class="row" style="gap:6px"><input class="inp num" style="width:68px;min-height:38px;text-align:center" inputmode="numeric" data-mtarget="${esc(m)}" data-bound="min" value="${lo}"><span class="muted">–</span><input class="inp num" style="width:68px;min-height:38px;text-align:center" inputmode="numeric" data-mtarget="${esc(m)}" data-bound="max" value="${hi}"><span class="tiny muted">${esc(tr('history.sets'))}</span></div></div>`;
+        <div class="row" style="gap:6px"><input class="inp num" style="width:68px;min-height:44px;text-align:center" inputmode="numeric" data-mtarget="${esc(m)}" data-bound="min" value="${lo}"><span class="muted">–</span><input class="inp num" style="width:68px;min-height:44px;text-align:center" inputmode="numeric" data-mtarget="${esc(m)}" data-bound="max" value="${hi}"><span class="tiny muted">${esc(tr('history.sets'))}</span></div></div>`;
     }
     h += `</div><button class="btn wide" data-act="resetMuscleTargets">${isEn() ? 'Reset to Evidence Defaults' : 'Đặt lại mặc định khoa học'}</button>`;
     return h;
@@ -745,7 +863,7 @@
       return h;
     }
 
-    h += `<div class="row" style="margin:6px 0 12px"><label class="small muted" for="wDate" style="white-space:nowrap">${esc(tr('workout.date'))}</label><input class="inp" id="wDate" type="date" value="${esc(w.date)}" data-wf="date" style="min-height:40px"><input class="inp" value="${esc(w.name)}" data-wf="name" aria-label="${esc(tr('workout.nameAria'))}" style="min-height:40px"></div>`;
+    h += `<div class="row" style="margin:4px 0 8px;gap:6px"><input class="inp" id="wDate" type="date" value="${esc(w.date)}" data-wf="date" aria-label="${esc(tr('workout.date'))}" style="flex:0 0 132px;min-height:44px;padding:0 8px"><input class="inp" value="${esc(w.name)}" data-wf="name" aria-label="${esc(tr('workout.nameAria'))}" style="min-height:44px"></div>`;
     if (!w.items.length) h += `<div class="empty"><b>${esc(tr('workout.emptyTitle'))}</b>${esc(tr('workout.emptyBody'))}</div>`;
 
     // Render exercise cards, wrapping consecutive Superset pairs in .superset-group brackets
@@ -767,7 +885,7 @@
 
     h += `<button class="btn wide" data-act="pick" data-mode="workout" data-id="${esc(w.id)}">${esc(tr('workout.addEx'))}</button>`;
     if (!editing) h += `<button class="btn ghost danger wide" style="margin-top:10px" data-act="discard" data-id="${esc(w.id)}">${esc(tr('workout.discard'))}</button>`;
-    if (!editing) h += `<div style="height:210px"></div>` + dockHtml(w, ssMap);
+    if (!editing) h += `<div class="dock-spacer" aria-hidden="true"></div>` + dockHtml(w, ssMap);
     return h;
   };
 
@@ -775,14 +893,28 @@
   function currentSet(w) {
     return L.nextActiveSet(w);
   }
+  function isAssistedItem(it) {
+    return !!(it && L.isAssisted(db, it));
+  }
   function isDbItem(it) {
     const ex = exMap()[it.exerciseId];
-    if (ex && ex.loadMode === 'per_side_db') return true;
-    if (ex && (ex.loadMode === 'barbell_total' || ex.loadMode === 'stack')) return false;
-    return it.type === 'unilateral' || L.isDumbbellName(it.name);
+    if (isAssistedItem(it)) return false;
+    if (ex && (ex.loadMode === 'per_side_db' || ex.equipment === 'dumbbell')) return true;
+    if (ex && (ex.loadMode === 'barbell_total' || ex.loadMode === 'stack' || ex.loadMode === 'assisted_counterweight')) return false;
+    return it.type === 'unilateral' || L.isDumbbellName(it.name, ex);
+  }
+  function barTypeForItem(it) {
+    const ex = it && exMap()[it.exerciseId];
+    if (ex && ex.barType) return ex.barType;
+    if (it && isDbItem(it)) return 'spinlock';
+    return 'olympic';
   }
   function stepKg(it, kg, dir) {
     const v = L.num(kg) || 0;
+    if (isAssistedItem(it)) {
+      const step = Math.max(db.settings.kgStep || 2.5, 2.5);
+      return Math.max(0, L.round1(v + dir * step));
+    }
     const owned = isDbItem(it) && it.type !== 'bodyweight' ? L.ownedDumbbells(db) : [];
     if (owned.length) {
       if (dir > 0) { const up = owned.find(k => k > v); return up !== undefined ? up : v; }
@@ -800,11 +932,44 @@
     const { ph, lastSet } = placeholders(w, it, i, last, sug);
     const pick = f => { const own = L.num(s[f]); if (own !== null) return own; const p = L.num(ph[f]); return p; };
     const tg = it.target || {};
+    const ex = exMap()[it.exerciseId] || it;
+    ui.dockPlateBar = barTypeForItem(it);
     ui.dock = {
       key, kg: pick('kg'), reps: pick('reps') ?? (tg.repLow || 10), sec: pick('sec') ?? 30, min: pick('min') ?? 20,
-      band: s.band || ph.band || '', rir: ui.lastRir[it.id] ?? null, lastTxt: lastSet ? shortSet(lastSet, it.type) : '', sug,
+      band: s.band || ph.band || '', rir: ui.lastRir[it.id] ?? null, lastTxt: lastSet ? shortSet(lastSet, it.type, ex) : '', sug,
     };
     return ui.dock;
+  }
+  function dockPlateBlockHTML(it, kgVal) {
+    if (!GymTools || !it || !(it.type === 'weight' || it.type === 'unilateral') || isAssistedItem(it)) return '';
+    const bar = ui.dockPlateBar || barTypeForItem(it);
+    const pRes = GymTools.calcPlates(L.num(kgVal) || 0, { bar, db, lang: curLang() });
+    const perSideTxt = pRes.plateCountsPerSide.length
+      ? pRes.plateCountsPerSide.map(g => g.count > 1 ? `${g.count}×${g.kg}` : `${g.kg}`).join(' + ') + (isEn() ? ' kg/side' : ' kg/bên')
+      : (isEn() ? 'Empty bar' : 'Thanh đòn không');
+    const barShort = (GymTools.BAR_TYPES && GymTools.BAR_TYPES[pRes.barType] && GymTools.BAR_TYPES[pRes.barType].shortVi) || `${pRes.barKg}kg`;
+    const strip = `<button class="dock-plate-strip" id="dockPlateStrip" data-act="toggleDockPlates" aria-expanded="${ui.dockPlatesOpen ? 'true' : 'false'}">
+      <span class="dp-lbl">${I.disc}<span class="num">${esc(barShort)} · <b>${esc(perSideTxt)}</b></span></span>
+      <span class="tiny muted">${ui.dockPlatesOpen ? '▴' : '▾'}</span>
+    </button>`;
+    if (!ui.dockPlatesOpen) return `<div class="dock-plates" id="dockPlatesWrap">${strip}</div>`;
+    const barsOrder = ['olympic', 'spinlock', 'ez', 'womens', 'smith'];
+    const barBtns = barsOrder.map(id => {
+      const b = GymTools.BAR_TYPES[id];
+      return `<button class="${pRes.barType === id ? 'on' : ''}" data-act="dockPlateBar" data-bar="${id}">${esc(b.shortVi)}</button>`;
+    }).join('');
+    const badges = pRes.plateCountsPerSide.length
+      ? pRes.plateCountsPerSide.map(g => `<span class="badge" style="background:${g.color};color:${g.text};border:1px solid ${g.rim};font-size:11.5px;padding:3px 8px">${g.count} × ${g.kg}kg</span>`).join(' ')
+      : `<span class="tiny muted">${esc(isEn() ? 'No plates needed' : 'Không cần lắp bánh')}</span>`;
+    return `<div class="dock-plates" id="dockPlatesWrap">${strip}
+      <div class="dock-plate-drawer" id="dockPlateDrawer">
+        <div class="dp-bars">${barBtns}</div>
+        <div class="between" style="gap:8px;flex-wrap:wrap">
+          <div class="row wrap" style="gap:5px">${badges}</div>
+          <button class="tiny" style="color:var(--acc);font-weight:700;min-height:36px;padding:0 6px" data-act="plates" data-item="${esc(it.id)}">${esc(isEn() ? 'Full Calc ›' : 'Chi tiết ›')}</button>
+        </div>
+      </div>
+    </div>`;
   }
   function dockHtml(w, ssMapArg) {
     const cur = currentSet(w);
@@ -816,25 +981,49 @@
     const lb = ssMap[curIdx];
     const n = it.sets.slice(0, i + 1).filter(x => !x.warmup).length, total = it.sets.filter(x => !x.warmup).length;
     const warm = it.sets[i].warmup;
-    const stepper = (f, label, val) => `<div class="dstep"><button data-act="dockStep" data-f="${f}" data-d="-1" aria-label="-${esc(label)}">−</button><div class="dval"><input class="num" data-dock="${f}" inputmode="decimal" value="${esc(val ?? '')}" aria-label="${esc(label)}"><small>${esc(label)}</small></div><button data-act="dockStep" data-f="${f}" data-d="1" aria-label="+${esc(label)}">+</button></div>`;
+    const assisted = isAssistedItem(it);
+    const stepper = (f, label, val, mode = 'decimal') => `<div class="dstep"><button data-act="dockStep" data-f="${f}" data-d="-1" aria-label="-${esc(label)}">−</button><div class="dval"><input class="num" data-dock="${f}" inputmode="${mode}" value="${esc(val ?? '')}" aria-label="${esc(label)}"><small>${esc(label)}</small></div><button data-act="dockStep" data-f="${f}" data-d="1" aria-label="+${esc(label)}">+</button></div>`;
     let controls;
-    if (it.type === 'cardio') controls = stepper('min', tr('workout.colMin').toLowerCase(), d.min);
-    else if (it.type === 'timed') controls = stepper('sec', tr('workout.colSec').toLowerCase(), d.sec) + stepper('kg', '+kg', d.kg);
-    else if (it.type === 'band') controls = `<div class="dstep"><div class="dval" style="width:100%"><input data-dock="band" maxlength="12" value="${esc(d.band)}" placeholder="${esc(tr('workout.colBand').toLowerCase())}" aria-label="${esc(tr('workout.colBand'))}"><small>${esc(tr('workout.colBand').toLowerCase())}</small></div></div>` + stepper('reps', it.type === 'unilateral' ? tr('workout.colRepsSide') : 'reps', d.reps);
-    else controls = stepper('kg', it.type === 'bodyweight' ? '+kg' : isDbItem(it) ? tr('workout.colKgDb') : 'kg', d.kg) + stepper('reps', it.type === 'unilateral' ? tr('workout.colRepsSide') : 'reps', d.reps);
-    const rir = it.type === 'cardio' ? '' : `<div class="drir"><span class="tiny muted">RIR</span>${[0, 1, 2, 3].map(v => `<button class="${d.rir === v ? 'on' : ''}" data-act="dockRir" data-v="${v}">${v === 3 ? '3+' : v}</button>`).join('')}${(it.type === 'weight' || it.type === 'unilateral') ? `<span class="grow"></span><button class="tiny muted" style="min-width:auto;padding:0 8px" data-act="plates" data-item="${esc(it.id)}" title="${esc(tr('plate.title'))}">🧮</button>` : ''}</div>`;
+    if (it.type === 'cardio') controls = stepper('min', tr('workout.colMin').toLowerCase(), d.min, 'decimal');
+    else if (it.type === 'timed') controls = stepper('sec', tr('workout.colSec').toLowerCase(), d.sec, 'numeric') + stepper('kg', '+kg', d.kg, 'decimal');
+    else if (it.type === 'band') controls = `<div class="dstep"><div class="dval" style="width:100%"><input data-dock="band" maxlength="12" value="${esc(d.band)}" placeholder="${esc(tr('workout.colBand').toLowerCase())}" aria-label="${esc(tr('workout.colBand'))}"><small>${esc(tr('workout.colBand').toLowerCase())}</small></div></div>` + stepper('reps', it.type === 'unilateral' ? tr('workout.colRepsSide') : 'reps', d.reps, 'numeric');
+    else controls = stepper('kg', assisted ? (isEn() ? '-kg' : '-kg trợ lực') : (it.type === 'bodyweight' ? '+kg' : isDbItem(it) ? tr('workout.colKgDb') : 'kg'), d.kg, 'decimal') + stepper('reps', it.type === 'unilateral' ? tr('workout.colRepsSide') : 'reps', d.reps, 'numeric');
+    const canPlates = (it.type === 'weight' || it.type === 'unilateral') && !assisted;
+    const rir = it.type === 'cardio' ? '' : `<div class="drir"><span class="tiny muted">RIR</span>${[0, 1, 2, 3].map(v => `<button class="${d.rir === v ? 'on' : ''}" data-act="dockRir" data-v="${v}">${v === 3 ? '3+' : v}</button>`).join('')}${canPlates ? `<button class="dock-plate-btn ${ui.dockPlatesOpen ? 'on' : ''}" data-act="toggleDockPlates" aria-label="${esc(tr('plate.title'))}" aria-expanded="${ui.dockPlatesOpen ? 'true' : 'false'}" title="${esc(tr('plate.title'))}">${I.disc}</button>` : '<span></span>'}</div>`;
+    const plateBlock = canPlates ? dockPlateBlockHTML(it, d.kg) : '';
     return `<div class="dock">${restRow}
-      <div class="dock-head">${lb ? `<span class="ss-badge">${esc(lb.tag)}</span>` : ''}<b class="ellipsis">${esc(exTitle(it))}</b><span class="small muted num">${esc(warm ? tr('dock.warmup') : tr('dock.setOf', { n, total }))}${d.lastTxt ? ` · ${esc(tr('dock.prevSet', { val: d.lastTxt }))}` : ''}</span></div>
-      <div class="dock-main"><div class="dock-ctrls">${controls}</div><button class="dock-ok" data-act="dockTick" aria-label="${esc(tr('dock.completeAria'))}">${I.check}</button></div>${rir}</div>`;
+      <div class="dock-head">${lb ? `<span class="ss-badge">${esc(lb.tag)}</span>` : ''}<b class="ellipsis">${esc(exTitle(it))}</b><span class="dock-meta small muted num">${esc(warm ? tr('dock.warmup') : tr('dock.setOf', { n, total }))}${d.lastTxt ? ` · ${esc(tr('dock.prevSet', { val: d.lastTxt }))}` : ''}</span></div>
+      <div class="dock-main"><div class="dock-ctrls">${controls}</div><button class="dock-ok" data-act="dockTick" aria-label="${esc(tr('dock.completeAria'))}">${I.check}</button></div>${rir}${plateBlock}</div>`;
+  }
+  function refreshDockPlateStrip() {
+    const wrap = $('#dockPlatesWrap');
+    if (!wrap || !ui.dock) return;
+    const t = top();
+    const w = t && t.type === 'workout' ? wById(t.id) : activeWorkout();
+    const cur = w && currentSet(w);
+    if (!cur) return;
+    wrap.outerHTML = dockPlateBlockHTML(cur.it, ui.dock.kg);
+    observeDockHeight();
   }
   function updateDockValues() {
     const d = ui.dock; if (!d) return;
     document.querySelectorAll('[data-dock]').forEach(inp => { const f = inp.dataset.dock; if (document.activeElement !== inp) inp.value = d[f] ?? ''; });
+    const [itemId, setIdxStr] = String(d.key || '').split(':');
+    if (itemId && setIdxStr !== undefined) {
+      for (const inp of readRowInputs(itemId, +setIdxStr)) {
+        const f = inp.dataset.f;
+        if (document.activeElement !== inp && f in d && d[f] !== null && d[f] !== undefined) {
+          inp.value = String(d[f]);
+        }
+      }
+    }
+    refreshDockPlateStrip();
   }
 
-  function shortSet(s, type) {
+  function shortSet(s, type, exOrItem) {
     if (!s) return '';
     const n = L.num;
+    if (L.isAssisted(exOrItem)) return `-${n(s.kg) ?? '–'}×${n(s.reps) ?? '–'}`;
     switch (type) {
       case 'cardio': return [n(s.min) !== null && n(s.min) + '′', n(s.km) !== null && n(s.km) + 'km'].filter(Boolean).join(' ');
       case 'timed': return `${n(s.sec) ?? '–'}s`;
@@ -852,7 +1041,7 @@
     for (const [f] of COLS[it.type] || []) {
       let v = null;
       if (prevRow && prevRow[f] !== undefined && prevRow[f] !== '' && prevRow[f] !== null) v = prevRow[f];
-      else if (sug && f === 'kg' && sug.kg) v = sug.kg;
+      else if (sug && f === 'kg' && sug.kg !== null && sug.kg !== undefined) v = sug.kg;
       else if (sug && (f === 'reps' || f === 'repsB') && sug.reps) v = sug.reps;
       else if (sug && f === 'sec' && sug.sec) v = sug.sec;
       else if (lastSet && lastSet[f] !== undefined && lastSet[f] !== null && lastSet[f] !== '') v = lastSet[f];
@@ -863,7 +1052,7 @@
   function itemCard(w, it, idx, ssLb) {
     const ex = exMap()[it.exerciseId] || { id: it.exerciseId, name: it.name, type: it.type };
     if (w.status === 'active' && it.sets.length && it.sets.every(s => s.done) && !ui.openItems[it.id]) {
-      return `<button class="ex" id="it-${esc(it.id)}" style="display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:12px 14px" data-act="openItem" data-item="${esc(it.id)}"><span class="badge ok">✓</span>${ssLb ? `<span class="ss-badge">${esc(ssLb.tag)}</span>` : ''}<span class="grow"><b class="ellipsis" style="display:block">${esc(exTitle(it))}</b><span class="small muted num">${esc(it.sets.map(s => (s.warmup ? tr('workout.warmShort') + ' ' : '') + shortSet(s, it.type)).join(' · '))}</span></span>${it.sets.some(s => s.pr && s.pr.length) ? '<span class="badge pr">PR</span>' : ''}<span class="dim small">${esc(tr('common.edit'))}</span></button>`;
+      return `<button class="ex" id="it-${esc(it.id)}" style="display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:12px 14px" data-act="openItem" data-item="${esc(it.id)}"><span class="badge ok">✓</span>${ssLb ? `<span class="ss-badge">${esc(ssLb.tag)}</span>` : ''}<span class="grow"><b class="ellipsis" style="display:block">${esc(exTitle(it))}</b><span class="small muted num">${esc(it.sets.map(s => (s.warmup ? tr('workout.warmShort') + ' ' : '') + shortSet(s, it.type, ex)).join(' · '))}</span></span>${it.sets.some(s => s.pr && s.pr.length) ? '<span class="badge pr">PR</span>' : ''}<span class="dim small">${esc(tr('common.edit'))}</span></button>`;
     }
     const cols = COLS[it.type] || COLS.weight;
     const last = L.lastPerformance(db, it.exerciseId, w.id);
@@ -872,8 +1061,10 @@
     const tg = it.target || {};
     const tgt = it.type === 'cardio' ? '' : `${tg.sets || it.sets.length} × ${tg.repLow ? (tg.repLow === tg.repHigh ? tg.repLow : tg.repLow + '–' + tg.repHigh) : '?'} · ${tr('workout.restTarget', { sec: tg.rest || 90 })}`;
     const canSuperset = w.items.length >= 2 && it.type !== 'info';
-    const isLoaded = it.type === 'weight' || it.type === 'unilateral';
+    const assisted = isAssistedItem(it);
+    const isLoaded = (it.type === 'weight' || it.type === 'unilateral') && !assisted;
     const hasWarmups = it.sets.some(s => s.warmup);
+    const noteOpen = !!(it.note || ui.openNotes[it.id]);
 
     let h = `<div class="ex" id="it-${esc(it.id)}"><div class="ex-h">${thumb(ex)}<div class="grow"><b>${ssLb ? `<span class="ss-badge" style="margin-right:6px">${esc(ssLb.tag)}</span>` : ''}${esc(exTitle(it))}</b><span class="small muted">${esc(tgt)}${last ? ` · ${esc(tr('workout.lastDate', { date: fmtDate(last.workout.date) }))}` : ''}</span></div>
       <div class="ex-tools">
@@ -884,23 +1075,29 @@
         <button data-act="moveItem" data-id="${esc(w.id)}" data-i="${idx}" data-d="1" aria-label="Down">${I.down}</button>
         <button data-act="rmItem" data-id="${esc(w.id)}" data-i="${idx}" aria-label="${esc(tr('common.delete'))}">${I.x}</button>
       </div></div>`;
-    if (sug && sug.text) h += `<div class="hint ${sug.up ? 'up' : ''}">${sug.up ? '↑ ' : '💡 '}${esc(sug.text)}</div>`;
-    h += `<table class="sets"><thead><tr><th class="idx">#</th><th>${esc(tr('workout.colPrev'))}</th>${cols.map(c => `<th>${esc(c[0] === 'kg' && it.type !== 'bodyweight' && it.type !== 'timed' && isDbItem(it) ? tr('workout.colKgDb') : c[1])}</th>`).join('')}<th class="ok"></th></tr></thead><tbody>`;
+    if (sug && sug.text) {
+      const deloadBtn = sug.status === 'deload' && sug.kg !== null && sug.kg !== undefined
+        ? `<button class="btn sm" style="margin-top:6px" data-act="applyDeload" data-item="${esc(it.id)}" data-kg="${sug.kg}">${esc(isEn() ? `Apply Deload (${assisted ? '-' : ''}${sug.kg}kg)` : `Áp dụng Deload (${assisted ? '-' : ''}${sug.kg}kg)`)}</button>`
+        : '';
+      h += `<div class="hint ${sug.status === 'deload' ? 'deload' : sug.up ? 'up' : ''}">${sug.status === 'deload' ? '⚠️ ' : sug.up ? '↑ ' : '💡 '}${esc(sug.text)}${deloadBtn}</div>`;
+    }
+    h += `<table class="sets"><thead><tr><th class="idx">#</th><th>${esc(tr('workout.colPrev'))}</th>${cols.map(c => `<th>${esc(c[0] === 'kg' ? (assisted ? '-kg' : it.type !== 'bodyweight' && it.type !== 'timed' && isDbItem(it) ? tr('workout.colKgDb') : c[1]) : c[1])}</th>`).join('')}<th class="ok"></th></tr></thead><tbody>`;
     it.sets.forEach((s, i) => {
       const { ph, lastSet } = placeholders(w, it, i, last, sug);
       const n = it.sets.slice(0, i + 1).filter(x => !x.warmup).length;
       const isCur = curSet && curSet.it === it && curSet.i === i;
-      h += `<tr class="${s.done ? 'done' : ''}${isCur ? ' cur' : ''}" data-row="${esc(it.id)}:${i}"><td class="idx"><button class="${s.warmup ? 'w' : ''}" data-act="warm" data-item="${esc(it.id)}" data-set="${i}" aria-label="${esc(tr('workout.warmAria'))}">${s.warmup ? esc(tr('workout.warmShort')) : n}</button></td><td class="prev">${esc(shortSet(lastSet, it.type)) || '—'}</td>`;
+      h += `<tr class="${s.done ? 'done' : ''}${isCur ? ' cur' : ''}" data-row="${esc(it.id)}:${i}"><td class="idx"><button class="${s.warmup ? 'w' : ''}" data-act="warm" data-item="${esc(it.id)}" data-set="${i}" aria-label="${esc(tr('workout.warmAria'))}">${s.warmup ? esc(tr('workout.warmShort')) : n}</button></td><td class="prev">${esc(shortSet(lastSet, it.type, ex)) || '—'}</td>`;
       for (const [f, , mode] of cols) {
         const v = s[f] === undefined || s[f] === null ? '' : s[f];
         h += `<td><input data-item="${esc(it.id)}" data-set="${i}" data-f="${f}" value="${esc(v)}" placeholder="${esc(NO_FILL.has(f) ? '' : ph[f] || '')}" data-ph="${esc(NO_FILL.has(f) ? '' : ph[f] || '')}" inputmode="${mode}" ${mode === 'text' ? 'type="text" maxlength="12"' : 'type="text"'} autocomplete="off" enterkeyhint="next"></td>`;
       }
       h += `<td class="ok"><button data-act="tick" data-item="${esc(it.id)}" data-set="${i}" aria-label="${esc(tr('dock.completeAria'))}">${I.check}</button>${s.pr && s.pr.length ? '<span class="pr-tag">PR</span>' : ''}</td></tr>`;
     });
-    h += `</tbody></table><div class="ex-note"><input data-inote="${esc(it.id)}" value="${esc(it.note || '')}" placeholder="${esc(tr('workout.notePh'))}"></div>
-      <div class="ex-foot" style="flex-wrap:wrap">
+    h += `</tbody></table>${noteOpen ? `<div class="ex-note"><input data-inote="${esc(it.id)}" value="${esc(it.note || '')}" placeholder="${esc(tr('workout.notePh'))}"></div>` : ''}
+      <div class="ex-foot">
         <button class="btn sm" data-act="addSet" data-item="${esc(it.id)}">${esc(tr('workout.addSet'))}</button>
         <button class="btn sm ghost" data-act="rmSet" data-item="${esc(it.id)}">${esc(tr('workout.rmSet'))}</button>
+        ${!noteOpen ? `<button class="btn sm ghost" data-act="toggleNote" data-item="${esc(it.id)}">${esc(isEn() ? '+ Note' : '+ Ghi chú')}</button>` : ''}
         ${isLoaded && w.status === 'active' && !hasWarmups ? `<button class="btn sm ghost" data-act="addWarmups" data-item="${esc(it.id)}">${isEn() ? '+ Warm-ups' : '+ Khởi động'}</button>` : ''}
         ${isLoaded ? `<button class="btn sm ghost" data-act="plates" data-item="${esc(it.id)}">${I.disc} ${isEn() ? 'Plates' : 'Bánh tạ'}</button>` : ''}
       </div></div>`;
@@ -952,8 +1149,8 @@
       h += `<div class="card"><div class="row" style="margin-bottom:8px">${thumb(ex, 'thumb')}<div class="grow"><b>${lb ? `<span class="ss-badge" style="margin-right:6px">${esc(lb.tag)}</span>` : ''}${esc(exTitle(it))}</b>${it.note ? `<div class="small muted">${esc(it.note)}</div>` : ''}</div></div>`;
       let n = 0;
       h += done.map(s => {
-        const e1 = L.e1rm(s, it.type, it.type === 'bodyweight' ? bw : null);
-        return `<div class="between small" style="padding:5px 0;border-top:1px solid var(--line)"><span class="dim" style="width:26px">${s.warmup ? esc(tr('workout.warmShort')) : ++n}</span><span class="grow num">${esc(L.describeSet(s, it.type))}</span>${e1 ? `<span class="tiny dim">e1RM ${e1}</span>` : ''}${s.pr && s.pr.length ? '<span class="badge pr" style="margin-left:6px">PR</span>' : ''}</div>`;
+        const e1 = L.e1rm(s, it.type, (it.type === 'bodyweight' || L.isAssisted(ex, it)) ? bw : null, ex || it);
+        return `<div class="between small" style="padding:5px 0;border-top:1px solid var(--line)"><span class="dim" style="width:26px">${s.warmup ? esc(tr('workout.warmShort')) : ++n}</span><span class="grow num">${esc(L.describeSet(s, it.type, ex || it))}</span>${e1 ? `<span class="tiny dim">e1RM ${e1}</span>` : ''}${s.pr && s.pr.length ? '<span class="badge pr" style="margin-left:6px">PR</span>' : ''}</div>`;
       }).join('');
       h += `</div>`;
     });
@@ -1003,7 +1200,7 @@
     let h = head(t.id ? esc(tr('exEdit.editTitle')) : esc(tr('exEdit.newTitle')), '');
     h += `<div class="card"><div class="field"><label class="f">${esc(tr('exEdit.name'))}</label><input class="inp" id="exName" value="${esc(e.name)}"></div>
       <div class="field"><label class="f">${esc(tr('exEdit.type'))}</label><select class="inp" id="exType">${Object.entries(L.TYPES).map(([k, v]) => `<option value="${k}" ${e.type === k ? 'selected' : ''}>${esc(tr('type.' + k))} — ${v.fields.join(', ') || esc(tr('exEdit.noFields'))}</option>`).join('')}</select></div>
-      <label class="f">${esc(tr('exEdit.muscles'))}</label><div class="row wrap" style="margin-bottom:12px">${L.MUSCLES.concat(['Toàn thân', 'Cardio', 'Mobility']).map(m => { const i = sel.indexOf(m); return `<button class="chip ${i >= 0 ? 'on' : ''}" data-act="muscle" data-v="${esc(m)}">${i === 0 ? '★ ' : ''}${esc(mName(m))}</button>`; }).join('')}</div>
+      <label class="f">${esc(tr('exEdit.muscles'))}</label><div class="row wrap" style="margin-bottom:12px">${L.MUSCLES.map(m => { const i = sel.indexOf(m); return `<button class="chip ${i >= 0 ? 'on' : ''}" data-act="muscle" data-v="${esc(m)}">${i === 0 ? '★ ' : ''}${esc(mName(m))}</button>`; }).join('')}</div>
       <div class="field" style="margin:0"><label class="f">${esc(tr('exEdit.focus'))}</label><textarea class="inp" id="exFocus">${esc(e.focus || '')}</textarea></div></div>
       <button class="btn pri wide" data-act="saveEx">${esc(tr('common.save'))}</button>`;
     if (t.id && e.custom) h += `<button class="btn ghost danger wide" style="margin-top:10px" data-act="delEx" data-id="${esc(e.id)}">${esc(tr('exEdit.deleteBtn'))}</button>`;
@@ -1026,7 +1223,7 @@
         <button data-act="tmove" data-i="${i}" data-d="-1" aria-label="Up">${I.up}</button>
         <button data-act="tmove" data-i="${i}" data-d="1" aria-label="Down">${I.down}</button>
         <button data-act="trm" data-i="${i}" aria-label="${esc(tr('common.remove'))}">${I.x}</button></div></div>
-        <div class="grid3" style="grid-template-columns:repeat(4,1fr);gap:8px">${[['sets', tr('tpl.sets')], ['repLow', tr('tpl.repLow')], ['repHigh', tr('tpl.repHigh')], ['rest', tr('tpl.restSec')]].map(([f, l]) => `<div><label class="f">${esc(l)}</label><input class="inp num" style="min-height:40px;text-align:center" inputmode="numeric" data-ti="${i}" data-tif="${f}" value="${esc(it[f] ?? '')}"></div>`).join('')}</div></div>`;
+        <div class="grid3" style="grid-template-columns:repeat(4,1fr);gap:8px">${[['sets', tr('tpl.sets')], ['repLow', tr('tpl.repLow')], ['repHigh', tr('tpl.repHigh')], ['rest', tr('tpl.restSec')]].map(([f, l]) => `<div><label class="f">${esc(l)}</label><input class="inp num" style="min-height:44px;text-align:center" inputmode="numeric" data-ti="${i}" data-tif="${f}" value="${esc(it[f] ?? '')}"></div>`).join('')}</div></div>`;
     });
     h += `<button class="btn wide" data-act="pick" data-mode="template" data-id="${esc(tp.id)}">${esc(tr('tpl.addEx'))}</button><button class="btn ghost danger wide" style="margin-top:10px" data-act="delTpl" data-id="${esc(tp.id)}">${esc(tr('tpl.deleteBtn'))}</button>`;
     return h;
@@ -1084,8 +1281,8 @@
 
     // 5. Workout Preferences
     h += `<div class="section-t"><h2>${esc(tr('settings.workoutTitle'))}</h2></div><div class="card" style="padding:4px 16px">
-      <div class="switch"><span>${esc(tr('settings.kgStep'))}</span><select class="inp" style="width:auto;min-height:38px" data-setting="kgStep">${[0.5, 1, 2, 2.5, 5].map(v => `<option ${s.kgStep === v ? 'selected' : ''} value="${v}">${v} kg</option>`).join('')}</select></div>
-      <div class="switch"><span>${esc(tr('settings.stepGoal'))}</span><select class="inp" style="width:auto;min-height:38px" data-setting="stepGoal">${[5000, 6000, 7000, 8000, 10000, 12000].map(v => `<option ${(s.stepGoal || 8000) === v ? 'selected' : ''} value="${v}">${v.toLocaleString(loc())}</option>`).join('')}</select></div>
+      <div class="switch"><span>${esc(tr('settings.kgStep'))}</span><select class="inp" style="width:auto;min-height:44px" data-setting="kgStep">${[0.5, 1, 2, 2.5, 5].map(v => `<option ${s.kgStep === v ? 'selected' : ''} value="${v}">${v} kg</option>`).join('')}</select></div>
+      <div class="switch"><span>${esc(tr('settings.stepGoal'))}</span><select class="inp" style="width:auto;min-height:44px" data-setting="stepGoal">${[5000, 6000, 7000, 8000, 10000, 12000].map(v => `<option ${(s.stepGoal || 8000) === v ? 'selected' : ''} value="${v}">${v.toLocaleString(loc())}</option>`).join('')}</select></div>
       <div class="switch" style="display:block;padding:10px 0"><span>${esc(tr('settings.dumbbells'))}</span><input class="inp num" style="margin-top:6px" inputmode="decimal" data-dumbbells placeholder="VD: 2, 4, 6, 8, 10, 12.5" value="${esc((s.dumbbells || []).join(', '))}"><span class="tiny muted">${esc(tr('settings.dumbbellsHint'))}</span></div>
       <label class="switch"><span>${esc(tr('settings.restNotify'))}</span><input type="checkbox" data-setting="restNotify" ${s.restNotify ? 'checked' : ''}></label>
       <label class="switch"><span>${esc(tr('settings.autoRest'))}</span><input type="checkbox" data-setting="autoRest" ${s.autoRest ? 'checked' : ''}></label>
@@ -1369,8 +1566,10 @@
     save();
     if (prs.length) {
       const p = prs[0];
-      const kindLbl = p.kind === 'e1rm' ? 'e1RM' : p.kind === 'kg' ? (isEn() ? 'weight' : 'tạ') : 'reps';
-      toast(tr('workout.prToast', { kind: kindLbl, val: p.value + (p.kind === 'reps' ? '' : ' kg'), prev: p.prev }), 'pr');
+      const kindLbl = p.kind === 'e1rm' ? 'e1RM' : p.kind === 'assist_min' ? (isEn() ? 'min assist' : 'trợ lực ít nhất') : p.kind === 'kg' ? (isEn() ? 'weight' : 'tạ') : 'reps';
+      const valFmt = p.kind === 'assist_min' ? `-${p.value} kg` : p.value + (p.kind === 'reps' ? '' : ' kg');
+      const prevFmt = p.kind === 'assist_min' ? `-${p.prev} kg` : p.prev;
+      toast(tr('workout.prToast', { kind: kindLbl, val: valFmt, prev: prevFmt }), 'pr');
       if (db.settings.vibrate && navigator.vibrate) navigator.vibrate([60, 40, 60]);
     }
     if (w.status === 'active' && db.settings.autoRest && it.type !== 'cardio') {
@@ -1413,11 +1612,11 @@
       root.innerHTML = '';
       const has = !!$('#dockRestRow');
       if (!!rest !== has) renderPage(); // add/remove the rest row inside the dock
-      tick(); return;
+      tick(); syncModalIsolation(); return;
     }
-    if (!rest) { root.innerHTML = ''; return; }
+    if (!rest) { root.innerHTML = ''; syncModalIsolation(); return; }
     root.innerHTML = `<div class="rest" id="restBox"><div class="clock" id="restClock">0:00</div><div class="grow small"><div class="muted tiny">${esc(tr('dock.rest'))}</div><div class="ellipsis" style="font-weight:600">${esc(rest.label || '')}</div></div><button class="btn sm" data-act="restAdj" data-v="-15">−15</button><button class="btn sm" data-act="restAdj" data-v="15">+15</button><button class="btn sm pri" data-act="restStop">${esc(tr('dock.skip'))}</button><div class="bar" id="restBar"></div></div>`;
-    tick();
+    tick(); syncModalIsolation();
   }
   function tick() {
     if (rest) {
@@ -1676,7 +1875,7 @@
         const { w, it } = findItem(b.dataset.item);
         if (it) {
           kg = resolveItemWorkKg(w, it);
-          bar = isDbItem(it) ? 'spinlock' : 'olympic';
+          bar = barTypeForItem(it);
           itemId = it.id;
           workoutId = w ? w.id : null;
         }
@@ -1684,12 +1883,44 @@
         const e = exMap()[b.dataset.ex];
         if (e) {
           const bst = L.bests(db, e.id);
-          bar = (e.equipment === 'dumbbell' || e.loadMode === 'per_side_db') ? 'spinlock' : 'olympic';
+          bar = e.barType || ((e.equipment === 'dumbbell' || e.loadMode === 'per_side_db') ? 'spinlock' : 'olympic');
           kg = bst.kg || (bar === 'spinlock' ? 14 : 60);
         }
       }
       ui.plate = { kg, bar, itemId, workoutId };
       open({ type: 'plates', id: itemId || '' });
+    },
+    toggleDockPlates: () => {
+      ui.dockPlatesOpen = !ui.dockPlatesOpen;
+      const btn = document.querySelector('[data-act="toggleDockPlates"].dock-plate-btn');
+      if (btn) {
+        btn.classList.toggle('on', ui.dockPlatesOpen);
+        btn.setAttribute('aria-expanded', ui.dockPlatesOpen ? 'true' : 'false');
+      }
+      refreshDockPlateStrip();
+    },
+    dockPlateBar: b => {
+      ui.dockPlateBar = b.dataset.bar || 'olympic';
+      refreshDockPlateStrip();
+    },
+    toggleNote: b => {
+      const id = b.dataset.item;
+      if (!id) return;
+      ui.openNotes[id] = !ui.openNotes[id];
+      render();
+      if (ui.openNotes[id]) {
+        const inp = [...document.querySelectorAll('input[data-inote]')].find(el => el.dataset.inote === id);
+        if (inp) inp.focus();
+      }
+    },
+    applyDeload: b => {
+      const { it } = findItem(b.dataset.item);
+      const kg = L.num(b.dataset.kg);
+      if (!it || kg === null) return;
+      for (const s of it.sets) if (!s.done && !s.warmup) s.kg = String(kg);
+      ui.dock = null;
+      save(); render();
+      toast(isEn() ? `Applied deload load (${kg} kg)` : `Đã áp dụng mức deload (${kg} kg)`);
     },
     plateBar: b => {
       ui.plate.bar = b.dataset.bar;
@@ -1800,11 +2031,15 @@
       unlockAudio();
       const { w, it } = findItem(b.dataset.item); if (!it) return;
       const i = +b.dataset.set, s = it.sets[i];
+      if (!s) return;
+      const now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+      const k = it.id + ':' + i;
+      if (_lastRowTickKey === k && now - _lastRowTickAt < 450) return;
       if (s.done) {
-        const k = it.id + ':' + i;
         if (ui.untick !== k) { ui.untick = k; setTimeout(() => { if (ui.untick === k) ui.untick = null; }, 2500); toast(tr('workout.untickHint')); return; }
         ui.untick = null; s.done = false; delete s.pr; ui.dock = null; save(); render(); return;
       }
+      _lastRowTickKey = k; _lastRowTickAt = now;
       for (const inp of readRowInputs(it.id, i)) { if (inp.value.trim() === '' && inp.dataset.ph) inp.value = inp.dataset.ph; s[inp.dataset.f] = inp.value.trim(); }
       if (commitSet(w, it, i)) { ui.dock = null; render(); }
     },
@@ -1823,19 +2058,25 @@
     dockRir: b => { const d = ui.dock; if (!d) return; const v = +b.dataset.v; d.rir = d.rir === v ? null : v; document.querySelectorAll('[data-act="dockRir"]').forEach(x => x.classList.toggle('on', +x.dataset.v === d.rir)); },
     dockTick: () => {
       unlockAudio();
+      const now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+      if (now - _lastDockTickAt < 450) return;
       const w = wById(top().id), cur = currentSet(w), d = ui.dock;
       if (!cur || !d) return;
       const { it, i } = cur, s = it.sets[i];
-      if ((it.type === 'weight' || it.type === 'unilateral') && !(L.num(d.kg) > 0)) {
+      if (!s || s.done) return;
+      const assisted = isAssistedItem(it);
+      const kgNum = L.num(d.kg);
+      if ((it.type === 'weight' || it.type === 'unilateral') && (assisted ? (kgNum === null || kgNum < 0) : !(kgNum > 0))) {
         toast(tr('workout.enterKgFirst')); const k = document.querySelector('[data-dock="kg"]'); if (k) { k.focus(); k.select(); } return;
       }
+      _lastDockTickAt = now;
       const str = v => (v === null || v === undefined || v === '') ? '' : String(v);
       if (it.type === 'cardio') s.min = str(d.min);
       else if (it.type === 'timed') { s.sec = str(d.sec); s.kg = str(d.kg); }
       else if (it.type === 'band') { s.band = d.band || ''; s.reps = str(d.reps); }
       else { s.kg = str(d.kg); s.reps = str(d.reps); if (it.type === 'unilateral' && (L.num(s.repsB) === null || !s.repsB)) s.repsB = s.reps; }
       if (it.type !== 'cardio') s.rir = d.rir === null || d.rir === undefined ? '' : String(d.rir);
-      if (!commitSet(w, it, i)) return;
+      if (!commitSet(w, it, i)) { _lastDockTickAt = 0; return; }
       ui.lastRir[it.id] = d.rir;
       if (db.settings.vibrate && navigator.vibrate) navigator.vibrate(18);
       ui.dock = null;
@@ -2151,11 +2392,21 @@
     if (d.item !== undefined && d.f) {
       const { it } = findItem(d.item); if (!it) return;
       const s = it.sets[+d.set]; s[d.f] = t.value.trim(); save();
+      // Bidirectional sync: typing in active tr.cur .sets input updates ui.dock & live plate strip
+      if (ui.dock && ui.dock.key === (d.item + ':' + d.set)) {
+        ui.dock[d.f] = d.f === 'band' ? t.value.trim() : L.num(t.value);
+        updateDockValues();
+      }
     } else if (d.inote) { const { it } = findItem(d.inote); if (it) { it.note = t.value; save(); } }
     else if (d.wf) { const w = wById(top().id); if (w) { if (d.wf === 'date') { if (t.value) w.date = t.value; } else w[d.wf] = t.value; save(); } }
     else if (d.tf) { const tp = db.templates.find(x => x.id === top().id); if (tp) { tp[d.tf] = t.value; save(); } }
     else if (d.ti !== undefined) { const tp = db.templates.find(x => x.id === top().id); if (tp) { tp.items[+d.ti][d.tif] = L.num(t.value); save(); } }
-    else if (d.dock) { if (ui.dock) ui.dock[d.dock] = d.dock === 'band' ? t.value : L.num(t.value); }
+    else if (d.dock) {
+      if (ui.dock) {
+        ui.dock[d.dock] = d.dock === 'band' ? t.value : L.num(t.value);
+        updateDockValues();
+      }
+    }
     else if (d.dumbbells !== undefined) { db.settings.dumbbells = t.value.split(/[;,\s]+/).map(x => L.num(x.replace(',', '.'))).filter(v => v > 0).sort((a, b) => a - b); save(); }
     else if (d.prof) { db.profile[d.prof] = d.prof === 'sex' ? t.value : L.num(t.value); save(); }
     else if (d.nut) { db.nutrition[d.nut] = L.num(t.value); save(); }
@@ -2181,10 +2432,80 @@
     if (t.id === 'plateTargetKg') render();
     if (t.id === 'aiProv') { const p = Coach.PRESETS[t.value]; $('#aiUrl').value = p.baseUrl; $('#aiModel').value = p.model; }
   });
-  // select-all on focus makes overwriting numbers one tap
-  document.addEventListener('focusin', e => { if (e.target.matches('.sets input, .dval input, #plateTargetKg')) setTimeout(() => e.target.select(), 0); });
-  // Enter on a set row jumps to the next input
+  // Cursor-safe select-all on focus (prevents mouseup caret collapse: |80 -> 580)
+  let _justFocusedInp = null;
+  function syncKeyboardClasses() {
+    const vv = window.visualViewport;
+    const kbOpen = !!(vv && vv.height < window.innerHeight * 0.72);
+    const ae = document.activeElement;
+    if (!kbOpen || !ae || !ae.matches) {
+      document.body.classList.remove('kb-in-table', 'kb-in-dock');
+      return;
+    }
+    const inTable = ae.matches('.sets input, .ex-note input');
+    const inDock = ae.matches('.dval input');
+    document.body.classList.toggle('kb-in-table', inTable);
+    document.body.classList.toggle('kb-in-dock', inDock);
+  }
+  if (typeof window !== 'undefined' && window.visualViewport) {
+    window.visualViewport.addEventListener('resize', syncKeyboardClasses);
+  }
+  document.addEventListener('focusin', e => {
+    syncKeyboardClasses();
+    if (!e.target || !e.target.matches || !e.target.matches('.sets input, .dval input, #plateTargetKg')) return;
+    const el = e.target;
+    _justFocusedInp = el;
+    const selectAll = () => {
+      try {
+        if (document.activeElement === el && typeof el.setSelectionRange === 'function') {
+          el.setSelectionRange(0, el.value.length);
+        } else if (document.activeElement === el) {
+          el.select();
+        }
+      } catch (_) { /* ignore */ }
+    };
+    selectAll();
+    requestAnimationFrame(selectAll);
+  });
+  document.addEventListener('mouseup', e => {
+    if (_justFocusedInp && e.target === _justFocusedInp) {
+      e.preventDefault();
+      _justFocusedInp = null;
+    }
+  });
+  document.addEventListener('focusout', e => {
+    if (e.target === _justFocusedInp) _justFocusedInp = null;
+    setTimeout(syncKeyboardClasses, 60);
+  });
+  // Modal Tab focus trap, Escape handling, and Enter jumps in set rows
   document.addEventListener('keydown', e => {
+    if (e.key === 'Tab') {
+      const igDlg = document.getElementById('ig-sheet-backdrop');
+      const modalDlg = igDlg || document.querySelector('#page-root > .page.page-modal');
+      if (modalDlg) {
+        const focusables = [...modalDlg.querySelectorAll('button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])')]
+          .filter(el => el.offsetParent !== null && !el.closest('[inert]'));
+        if (focusables.length) {
+          const first = focusables[0], last = focusables[focusables.length - 1];
+          if (e.shiftKey && (document.activeElement === first || document.activeElement === modalDlg)) {
+            e.preventDefault(); last.focus(); return;
+          }
+          if (!e.shiftKey && document.activeElement === last) {
+            e.preventDefault(); first.focus(); return;
+          }
+        }
+      }
+    }
+    if (e.key === 'Escape') {
+      if (document.getElementById('ig-sheet-backdrop') && InstallGuide) { e.preventDefault(); InstallGuide.closeSheet(); return; }
+      const t = top();
+      if (t && MODAL_PAGE_TYPES.has(t.type)) {
+        e.preventDefault();
+        if (t.type === 'onboarding' && !(db && db.settings && db.settings.onboardingDone)) ACT.onbSkip();
+        else back();
+        return;
+      }
+    }
     if (e.key === 'Enter' && e.target.matches('.dval input, #plateTargetKg')) { e.preventDefault(); e.target.blur(); return; }
     if (e.key !== 'Enter' || !e.target.matches('.sets input')) return;
     e.preventDefault();

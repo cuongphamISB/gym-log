@@ -34,20 +34,20 @@
   const COLORS = {
     bg: '#0f1319',
     panel: '#13161b',
-    silhouette: '#151922',
-    outline: '#2b3240',
+    silhouette: '#1d2330',
+    outline: '#3d485e',
     seam: '#0b0e13',
-    inactive: '#1e2430',
-    inactiveStroke: '#2d3545',
+    inactive: '#2a3345',
+    inactiveStroke: '#46536b',
     primary: '#d4ff3a',
     primaryStroke: '#eefb9f',
     secondary: '#ffb627',
     secondaryStroke: '#ffd985',
-    tiers: ['#1e2430', '#4d6a16', '#8ec31f', '#d4ff3a', '#ffb627'],
-    tierStrokes: ['#2d3545', '#688f1e', '#b2e33b', '#eefb9f', '#ffd985'],
+    tiers: ['#2a3345', '#4d6a16', '#8ec31f', '#d4ff3a', '#ffb627'],
+    tierStrokes: ['#46536b', '#688f1e', '#b2e33b', '#eefb9f', '#ffd985'],
     text: '#eef1f5',
-    muted: '#8d95a3',
-    dim: '#5d6573',
+    muted: '#a7b0bf',
+    dim: '#919aa9',
   };
 
   const DEFAULT_TARGETS = {
@@ -138,8 +138,8 @@
     return `<g class="bm-silhouette">` +
       `<path d="${torsoCoreFrame} ${armsFrame} ${legsFrame}" fill="${COLORS.silhouette}" stroke="${COLORS.outline}" stroke-width="1.2" stroke-linejoin="round"/>` +
       `<path d="${earHint}" fill="${COLORS.silhouette}" stroke="${COLORS.outline}" stroke-width="1"/>` +
-      `<path d="${head}" fill="#181d27" stroke="${COLORS.outline}" stroke-width="1.25" stroke-linejoin="round"/>` +
-      `<path d="${kneeCaps}" fill="#171c25" stroke="${COLORS.outline}" stroke-width="0.9" stroke-linejoin="round"/>` +
+      `<path d="${head}" fill="#222938" stroke="${COLORS.outline}" stroke-width="1.25" stroke-linejoin="round"/>` +
+      `<path d="${kneeCaps}" fill="#212736" stroke="${COLORS.outline}" stroke-width="0.9" stroke-linejoin="round"/>` +
       neckLine +
       `</g>`;
   }
@@ -353,7 +353,7 @@
       targets: o.targets || DEFAULT_TARGETS,
     };
 
-    const W = 360, H = 404;
+    const W = 380, H = 412;
     let sizeAttr = 'style="width:100%;height:auto;display:block"';
     if (typeof o.size === 'number' && o.size > 0) {
       sizeAttr = `width="${Math.round(o.size)}" height="${Math.round(o.size * H / W)}"`;
@@ -365,7 +365,7 @@
       sizeAttr = `width="420" height="${Math.round(420 * H / W)}"`;
     }
 
-    const frontCx = 92, backCx = 268;
+    const frontCx = 96, backCx = 284;
     const frontTitle = lang === 'en' ? 'FRONT' : 'MẶT TRƯỚC';
     const backTitle = lang === 'en' ? 'BACK' : 'MẶT SAU';
     const ariaLabel = lang === 'en' ? 'Anatomical muscle map' : 'Bản đồ giải phẫu nhóm cơ';
@@ -373,24 +373,24 @@
     let legend = '';
     if (mode === 'heatmap') {
       const tierLabels = lang === 'en'
-        ? ['0 Rest', 'T1 Low', 'T2 Build', 'T3 Optimal', 'T4 Peak']
+        ? ['0 Rest', 'T1 Low', 'T2 Build', 'T3 Opt', 'T4 Peak']
         : ['0 Nghỉ', 'T1 Thấp', 'T2 Đủ', 'T3 Tối ưu', 'T4 Cao'];
-      const slot = 328 / 5;
+      const slot = 356 / 5;
       legend = tierLabels.map((lbl, idx) => {
-        const x = 18 + idx * slot;
-        return `<rect x="${fx(x)}" y="379" width="10" height="10" rx="3" fill="${COLORS.tiers[idx]}" stroke="${COLORS.tierStrokes[idx]}" stroke-width="0.7"/>` +
-          `<text x="${fx(x + 14)}" y="387.5" fill="${idx >= 3 ? COLORS.text : COLORS.muted}" font-size="9.5" font-weight="600" font-family="system-ui,-apple-system,Segoe UI,sans-serif">${esc(lbl)}</text>`;
+        const x = 14 + idx * slot;
+        return `<rect x="${fx(x)}" y="384" width="10" height="10" rx="3" fill="${COLORS.tiers[idx]}" stroke="${COLORS.tierStrokes[idx]}" stroke-width="0.9"/>` +
+          `<text x="${fx(x + 13)}" y="393" fill="${idx >= 3 ? COLORS.text : COLORS.muted}" font-size="11" font-weight="600" font-family="system-ui,-apple-system,Segoe UI,sans-serif">${esc(lbl)}</text>`;
       }).join('');
     } else {
       const pText = lang === 'en' ? 'Primary' : 'Cơ chính';
       const sText = lang === 'en' ? 'Secondary' : 'Cơ phụ';
       const activeSummary = priList.concat(secList).map(m => lang === 'en' ? LABELS_EN[m] : m).slice(0, 4).join(' · ');
       legend =
-        `<rect x="18" y="379" width="10" height="10" rx="3" fill="${COLORS.primary}"/>` +
-        `<text x="32" y="387.5" fill="${COLORS.text}" font-size="10.5" font-weight="700" font-family="system-ui,-apple-system,Segoe UI,sans-serif">${esc(pText)}</text>` +
-        `<rect x="96" y="379" width="10" height="10" rx="3" fill="${COLORS.secondary}"/>` +
-        `<text x="110" y="387.5" fill="${COLORS.muted}" font-size="10.5" font-weight="600" font-family="system-ui,-apple-system,Segoe UI,sans-serif">${esc(sText)}</text>` +
-        (activeSummary ? `<text x="342" y="387.5" text-anchor="end" fill="${COLORS.muted}" font-size="10" font-weight="600" font-family="system-ui,-apple-system,Segoe UI,sans-serif">${esc(activeSummary)}</text>` : '');
+        `<rect x="16" y="384" width="10" height="10" rx="3" fill="${COLORS.primary}"/>` +
+        `<text x="30" y="393" fill="${COLORS.text}" font-size="11.5" font-weight="700" font-family="system-ui,-apple-system,Segoe UI,sans-serif">${esc(pText)}</text>` +
+        `<rect x="102" y="384" width="10" height="10" rx="3" fill="${COLORS.secondary}"/>` +
+        `<text x="116" y="393" fill="${COLORS.muted}" font-size="11.5" font-weight="600" font-family="system-ui,-apple-system,Segoe UI,sans-serif">${esc(sText)}</text>` +
+        (activeSummary ? `<text x="364" y="393" text-anchor="end" fill="${COLORS.muted}" font-size="11" font-weight="600" font-family="system-ui,-apple-system,Segoe UI,sans-serif">${esc(activeSummary)}</text>` : '');
     }
 
     return `<svg xmlns="http://www.w3.org/2000/svg" class="body-map" viewBox="0 0 ${W} ${H}" ${sizeAttr} role="img" aria-label="${esc(ariaLabel)}">` +
@@ -399,12 +399,12 @@
       `<linearGradient id="bmCardBg" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#151922"/><stop offset="100%" stop-color="#0e1117"/></linearGradient>` +
       `</defs>` +
       `<rect x="0.5" y="0.5" width="${W - 1}" height="${H - 1}" rx="16" fill="url(#bmCardBg)" stroke="#272c35"/>` +
-      `<line x1="180" y1="16" x2="180" y2="364" stroke="#222733" stroke-dasharray="3 4"/>` +
-      `<text x="${frontCx}" y="17" text-anchor="middle" fill="${COLORS.muted}" font-size="10" font-weight="700" letter-spacing="1.2" font-family="system-ui,-apple-system,Segoe UI,sans-serif">${esc(frontTitle)}</text>` +
-      `<text x="${backCx}" y="17" text-anchor="middle" fill="${COLORS.muted}" font-size="10" font-weight="700" letter-spacing="1.2" font-family="system-ui,-apple-system,Segoe UI,sans-serif">${esc(backTitle)}</text>` +
+      `<line x1="190" y1="16" x2="190" y2="368" stroke="#2c3445" stroke-dasharray="3 4"/>` +
+      `<text x="${frontCx}" y="18" text-anchor="middle" fill="${COLORS.muted}" font-size="11" font-weight="700" letter-spacing="1.2" font-family="system-ui,-apple-system,Segoe UI,sans-serif">${esc(frontTitle)}</text>` +
+      `<text x="${backCx}" y="18" text-anchor="middle" fill="${COLORS.muted}" font-size="11" font-weight="700" letter-spacing="1.2" font-family="system-ui,-apple-system,Segoe UI,sans-serif">${esc(backTitle)}</text>` +
       `<g class="bm-front">${figureSilhouette(frontCx, false)}${renderMuscleGroup(frontMuscleShapes(frontCx), state)}</g>` +
       `<g class="bm-back">${figureSilhouette(backCx, true)}${renderMuscleGroup(backMuscleShapes(backCx), state)}</g>` +
-      `<line x1="14" y1="370" x2="346" y2="370" stroke="#232833"/>` +
+      `<line x1="14" y1="374" x2="366" y2="374" stroke="#2a3140"/>` +
       `<g class="bm-legend">${legend}</g>` +
       `</svg>`;
   }

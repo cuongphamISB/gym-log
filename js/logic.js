@@ -55,8 +55,12 @@
         const cur = db.exercises.find(x => x.id === e.id);
         if (!cur.custom) {
           cur.guide = e.guide; cur.image = e.image; cur.focus = cur.focus || e.focus; cur.dosage = cur.dosage || e.dosage;
-          for (const k of ['nameEn', 'equipment', 'loadMode', 'movementPattern', 'secondaryMuscles', 'substitutes']) {
+          for (const k of ['nameEn', 'equipment', 'equipmentTags', 'loadMode', 'movementPattern', 'secondaryMuscles', 'substitutes', 'category', 'mechanic', 'force', 'subMuscles', 'barType', 'aliases', 'externalIds']) {
             if (e[k] !== undefined && cur[k] === undefined) cur[k] = clone(e[k]);
+          }
+          if (e.loadMode === 'assisted_counterweight' && cur.loadMode !== 'assisted_counterweight') cur.loadMode = 'assisted_counterweight';
+          if (Array.isArray(cur.muscles) && Array.isArray(e.muscles) && cur.muscles.some(m => !MUSCLES.includes(m))) {
+            cur.muscles = clone(e.muscles);
           }
         }
       }
@@ -86,26 +90,81 @@
     const nearAfter = dbOrKg.body.filter(x => x && x.date > date && x.date <= maxDate && num(x.kg) > 0).sort((x, y) => x.date.localeCompare(y.date));
     return nearAfter.length ? num(nearAfter[0].kg) : null;
   }
-  // Epley e1RM, for loaded sets of 1–15 reps (including weighted pull-ups/dips as bodyweight + added kg).
-  function e1rm(s, type, bodyKg) {
-    const reps = setReps(s, type);
-    if (!reps || reps < 1 || reps > 15) return null;
-    let kg = null;
+  // Assisted counterweight & band helpers (less counterweight = stronger lift).
+  const ASSISTED_CW_RE = /\bassist(ed)?\b.*(pull[- ]?up|chin[- ]?up|dip)|^(pull[- ]?up|chin[- ]?up|chest\s+dip|triceps?\s+dip|dip)s?\s*\(assisted\)|trợ lực/i;
+  function resolveExMeta(dbOrEx, item) {
+    if (dbOrEx && typeof dbOrEx === 'object' && Array.isArray(dbOrEx.exercises)) {
+      const id = (item && (item.exerciseId || item.id)) || null;
+      return (id && dbOrEx.exercises.find(e => e && e.id === id)) || item || null;
+    }
+    return dbOrEx || item || null;
+  }
+  function isAssistedBand(dbOrEx, item) {
+    const ex = resolveExMeta(dbOrEx, item);
+    if (!ex) return false;
+    if (ex.loadMode === 'assisted_band') return true;
+    const nm = String((ex.name || '') + ' ' + (ex.nameEn || ''));
+    return (ex.type === 'band' || ex.equipment === 'band') && ASSISTED_CW_RE.test(nm);
+  }
+  function isAssisted(dbOrEx, item) {
+    const ex = resolveExMeta(dbOrEx, item);
+    if (!ex) return false;
+    if (ex.loadMode === 'assisted_counterweight') return true;
+    if (ex.loadMode === 'assisted_band' || ex.type === 'band' || ex.equipment === 'band') return false;
+    if (ex.id === 'mach-assisted-pullup' || ex.id === 'mach-assisted-dip') return true;
+    if (item && (item.exerciseId === 'mach-assisted-pullup' || item.exerciseId === 'mach-assisted-dip')) return true;
+    const nm = String(((ex && (ex.name || ex.nameEn)) || '') + ' ' + ((item && item.name) || ''));
+    return ASSISTED_CW_RE.test(nm) && !/pistol/i.test(nm);
+  }
+
+  // Net effective load lifted per rep (handles assisted counterweight = BW - assistKg and BW + added >= 0).
+  function effectiveKg(s, type, bodyKg, exOrItem) {
+    if (!s) return null;
+    if (isAssisted(exOrItem)) {
+      const assistKg = num(s.kg);
+      if (assistKg === null || assistKg < 0) return null;
+      const bw = recentBodyWeight(bodyKg);
+      if (!(bw > 0)) return null;
+      return Math.max(0, round1(bw - assistKg));
+    }
+    if (isAssistedBand(exOrItem)) return null;
     if (type === 'weight' || type === 'unilateral') {
-      kg = num(s.kg);
-    } else if (type === 'bodyweight') {
+      const kg = num(s.kg);
+      return kg !== null && kg > 0 ? kg : null;
+    }
+    if (type === 'bodyweight') {
       const added = num(s.kg);
       const bw = recentBodyWeight(bodyKg);
-      if (added > 0 && bw > 0) kg = bw + added;
+      if (added !== null && added >= 0 && bw > 0) return round1(bw + added);
+      return null;
     }
+    return null;
+  }
+
+  // Epley e1RM, for loaded sets of 1–15 reps (including BW + added >= 0 and assisted counterweight = BW - assistKg).
+  function e1rm(s, type, bodyKg, exOrItem) {
+    const reps = setReps(s, type);
+    if (!reps || reps < 1 || reps > 15) return null;
+    const kg = effectiveKg(s, type, bodyKg, exOrItem);
     if (!kg || kg <= 0) return null;
     return round1(reps === 1 ? kg : kg * (1 + reps / 30));
   }
-  function setVolume(s, type) {
+  function setVolume(s, type, bodyKg, exOrItem) {
+    if (!s) return 0;
+    if (isAssisted(exOrItem)) {
+      const eff = effectiveKg(s, type, bodyKg, exOrItem);
+      return eff > 0 ? round1(eff * (num(s.reps) || 0)) : 0;
+    }
     const kg = num(s.kg);
+    if (type === 'bodyweight') {
+      const bw = recentBodyWeight(bodyKg);
+      if (kg !== null && kg >= 0 && bw > 0) return round1((bw + kg) * (num(s.reps) || 0));
+      if (!kg) return 0;
+      return kg * (num(s.reps) || 0);
+    }
     if (!kg) return 0;
     if (type === 'unilateral') return kg * ((num(s.reps) || 0) + (num(s.repsB) || 0));
-    if (type === 'weight' || type === 'bodyweight') return kg * (num(s.reps) || 0);
+    if (type === 'weight') return kg * (num(s.reps) || 0);
     return 0;
   }
   // A set is "filled" when its main metric is present.
@@ -114,9 +173,12 @@
     if (type === 'timed') return num(s.sec) !== null;
     return num(s.reps) !== null;
   }
-  function describeSet(s, type) {
+  function describeSet(s, type, exOrItem) {
     const p = [];
     const kg = num(s.kg);
+    if (isAssisted(exOrItem)) {
+      return `-${kg ?? '–'}kg (Trợ lực) × ${num(s.reps) ?? '–'}${num(s.rir) !== null ? ' · RIR ' + num(s.rir) : ''}`;
+    }
     switch (type) {
       case 'cardio':
         if (num(s.min) !== null) p.push(num(s.min) + ' phút');
@@ -314,7 +376,14 @@
           }
         }
       }
-      entry = { rev, byEx, bests: new Map() };
+      const byExMeta = new Map();
+      if (Array.isArray(db.exercises)) {
+        for (let i = 0; i < db.exercises.length; i++) {
+          const ex = db.exercises[i];
+          if (ex && ex.id) byExMeta.set(ex.id, ex);
+        }
+      }
+      entry = { rev, byEx, byExMeta, bests: new Map() };
       _histCache.set(db, entry);
     }
     return entry;
@@ -337,111 +406,285 @@
   }
 
   function bests(db, exId, excludeId) {
-    if (!excludeId && db && Array.isArray(db.workouts)) {
-      const entry = ensureHistEntry(db);
-      const cached = entry.bests.get(exId);
-      if (cached) return { e1rm: cached.e1rm, kg: cached.kg, reps: cached.reps };
-      const hit = entry.byEx.get(exId) || [];
-      let e = null, kg = null, reps = null;
-      for (let i = 0; i < hit.length; i++) {
-        const { workout, item } = hit[i];
-        const bw = item.type === 'bodyweight' ? recentBodyWeight(db, workout.date) : null;
+    const compute = (list, ex) => {
+      if (!list || !list.length) return { e1rm: null, kg: null, reps: null, minAssist: null, repsAtMinAssist: null };
+      const assisted = isAssisted(ex);
+      let e = null, kg = null, reps = null, minAssist = null, repsAtMinAssist = null;
+      for (let i = 0; i < list.length; i++) {
+        const { workout, item } = list[i];
+        const isAss = assisted || isAssisted(ex, item);
+        const bw = (item.type === 'bodyweight' || isAss) ? recentBodyWeight(db, workout.date) : null;
         for (const s of item.sets) {
           if (!isWork(s)) continue;
-          const v = e1rm(s, item.type, bw);
+          const v = e1rm(s, item.type, bw, isAss ? (ex || item) : ex);
           if (v !== null && (e === null || v > e)) e = v;
           const k = num(s.kg);
-          if (k !== null && (kg === null || k > kg)) kg = k;
           const r = setReps(s, item.type);
+          if (isAss) {
+            if (k !== null && k >= 0 && r !== null && r >= 1) {
+              if (minAssist === null || k < minAssist) { minAssist = k; repsAtMinAssist = r; }
+              else if (k === minAssist && (repsAtMinAssist === null || r > repsAtMinAssist)) repsAtMinAssist = r;
+            }
+          } else {
+            if (k !== null && (kg === null || k > kg)) kg = k;
+          }
           if (r !== null && (reps === null || r > reps)) reps = r;
         }
       }
-      const res = { e1rm: e, kg, reps };
+      return { e1rm: e, kg, reps, minAssist, repsAtMinAssist };
+    };
+    if (!excludeId && db && Array.isArray(db.workouts)) {
+      const entry = ensureHistEntry(db);
+      const cached = entry.bests.get(exId);
+      if (cached) return { e1rm: cached.e1rm, kg: cached.kg, reps: cached.reps, minAssist: cached.minAssist, repsAtMinAssist: cached.repsAtMinAssist };
+      const list = entry.byEx.get(exId);
+      const res = list && list.length ? compute(list, entry.byExMeta.get(exId) || null) : { e1rm: null, kg: null, reps: null, minAssist: null, repsAtMinAssist: null };
       entry.bests.set(exId, res);
-      return { e1rm: e, kg, reps };
+      return { e1rm: res.e1rm, kg: res.kg, reps: res.reps, minAssist: res.minAssist, repsAtMinAssist: res.repsAtMinAssist };
     }
-    let e = null, kg = null, reps = null;
-    for (const { workout, item } of exerciseHistory(db, exId, excludeId)) {
-      const bw = item.type === 'bodyweight' ? recentBodyWeight(db, workout.date) : null;
-      for (const s of item.sets) {
-        if (!isWork(s)) continue;
-        const v = e1rm(s, item.type, bw);
-        if (v !== null && (e === null || v > e)) e = v;
-        const k = num(s.kg);
-        if (k !== null && (kg === null || k > kg)) kg = k;
-        const r = setReps(s, item.type);
-        if (r !== null && (reps === null || r > reps)) reps = r;
-      }
-    }
-    return { e1rm: e, kg, reps };
+    const ex = (db && Array.isArray(db.exercises)) ? db.exercises.find(x => x && x.id === exId) : null;
+    return compute(exerciseHistory(db, exId, excludeId), ex);
   }
   // PR kinds achieved by `set` versus all finished workouts except the current one.
   function detectPR(db, workout, item, set) {
     if (!isWork(set)) return [];
+    const ex = resolveExMeta(db, item);
+    const assisted = isAssisted(ex, item);
     const b = bests(db, item.exerciseId, workout.id);
-    const bw = item.type === 'bodyweight' ? recentBodyWeight(db, workout.date) : null;
+    const bw = (item.type === 'bodyweight' || assisted) ? recentBodyWeight(db, workout.date) : null;
     // also compare with earlier sets in this same workout
     for (const it of workout.items) {
       if (it.exerciseId !== item.exerciseId) continue;
       for (const s of it.sets) {
         if (s === set || !isWork(s)) continue;
-        const v = e1rm(s, it.type, bw); if (v !== null && (b.e1rm === null || v > b.e1rm)) b.e1rm = v;
-        const k = num(s.kg); if (k !== null && (b.kg === null || k > b.kg)) b.kg = k;
-        const r = setReps(s, it.type); if (r !== null && (b.reps === null || r > b.reps)) b.reps = r;
+        const v = e1rm(s, it.type, bw, ex); if (v !== null && (b.e1rm === null || v > b.e1rm)) b.e1rm = v;
+        const k = num(s.kg);
+        const r = setReps(s, it.type);
+        if (assisted) {
+          if (k !== null && k >= 0 && r !== null && r >= 1 && (b.minAssist === null || k < b.minAssist)) {
+            b.minAssist = k; b.repsAtMinAssist = r;
+          }
+        } else {
+          if (k !== null && (b.kg === null || k > b.kg)) b.kg = k;
+        }
+        if (r !== null && (b.reps === null || r > b.reps)) b.reps = r;
       }
     }
     const hasHistory = exerciseHistory(db, item.exerciseId, workout.id).length > 0;
     if (!hasHistory) return [];
     const out = [];
-    const v = e1rm(set, item.type, bw), k = num(set.kg), r = setReps(set, item.type);
+    const v = e1rm(set, item.type, bw, ex), k = num(set.kg), r = setReps(set, item.type);
+    if (assisted) {
+      const repFloor = (item.target && item.target.repLow) || 5;
+      if (v !== null && b.e1rm !== null && v > b.e1rm) out.push({ kind: 'e1rm', value: v, prev: b.e1rm });
+      const minRepsReq = bw ? repFloor : Math.max(repFloor, b.repsAtMinAssist || repFloor);
+      if (k !== null && k >= 0 && b.minAssist !== null && k < b.minAssist && r !== null && r >= minRepsReq) {
+        out.push({ kind: 'assist_min', value: k, prev: b.minAssist });
+      }
+      return out;
+    }
     if (v !== null && b.e1rm !== null && v > b.e1rm) out.push({ kind: 'e1rm', value: v, prev: b.e1rm });
     if (k !== null && k > 0 && b.kg !== null && k > b.kg) out.push({ kind: 'kg', value: k, prev: b.kg });
     if ((item.type === 'bodyweight' || item.type === 'band') && r !== null && b.reps !== null && r > b.reps && !k) out.push({ kind: 'reps', value: r, prev: b.reps });
     return out;
   }
 
-  // Double progression based on the last session for this exercise.
-  function suggestion(db, item, excludeId, kgStep = 1) {
-    const last = lastPerformance(db, item.exerciseId, excludeId);
-    const { repLow, repHigh } = item.target || {};
-    if (!last) return null;
-    const work = last.item.sets.filter(isWork);
+  // Multi-session Double Progression v2: 2-session confirmation streak, Readiness v2 gating, 2-miss auto-deload, assisted counterweight inversion.
+  const DEFAULT_PROGRESSION = { confirmSessions: 2, rirFloor: 1, deloadMisses: 2, deloadPct: 0.10, readinessGate: true };
+
+  function classifySession(entry, target, exMeta) {
+    const work = (entry && entry.item && entry.item.sets || []).filter(isWork);
     if (!work.length) return null;
-    const type = item.type;
-    if (type === 'cardio' || type === 'info') return null;
-    if (type === 'timed') {
-      const best = Math.max(...work.map(s => num(s.sec) || 0));
-      return { text: `Lần trước tối đa ${best}s → thử ${best + 5}s`, sec: best + 5 };
-    }
+    const type = entry.item.type;
+    const assisted = isAssisted(exMeta, entry.item);
     const reps = work.map(s => setReps(s, type) || 0);
-    const topKg = Math.max(...work.map(s => num(s.kg) || 0));
-    const minR = Math.min(...reps);
-    if (!repHigh) return { text: `Lần trước: ${work.map(s => describeSet(s, type)).join(', ')}` };
-    // RIR 0 on the top sets = the rep target was reached by grinding: repeat the weight first
+    const minReps = Math.min(...reps);
+    const kgs = work.map(s => num(s.kg)).filter(v => v !== null);
+    const load = assisted
+      ? (kgs.length ? Math.min(...kgs) : 0)
+      : (kgs.length ? Math.max(...kgs) : 0);
     const rirs = work.map(s => num(s.rir)).filter(v => v !== null);
-    const grinding = rirs.length && Math.min(...rirs) <= 0;
-    if (minR >= repHigh && grinding) return { text: `Đạt ${repHigh} reps nhưng có hiệp RIR 0 → giữ ${topKg ? topKg + 'kg' : 'mức cũ'}, lần này để dư 1–2 reps`, kg: topKg || null, reps: repHigh };
-    if (minR >= repHigh) {
-      if (type === 'weight' || type === 'unilateral') {
-        const isDb = type === 'unilateral' || isDumbbellName(item.name);
-        const owned = isDb ? ownedDumbbells(db) : [];
-        let next = round1(topKg + (isDb ? Math.max(kgStep, 1) : kgStep));
-        if (owned.length) {
-          const up = owned.filter(k => k > topKg);
-          if (!up.length) return { text: `Đã dùng quả nặng nhất (${topKg}kg) → tăng reps lên ${repHigh + 3}–${repHigh + 8} hoặc thêm 1 hiệp`, kg: topKg, reps: repHigh + 2, up: true };
-          next = up[0];
-          if (next - topKg > Math.max(2.5, topKg * 0.15)) return { text: `Quả kế tiếp ${next}kg nhảy quá lớn (+${Math.round((next - topKg) / topKg * 100)}%) → giữ ${topKg}kg, lên ${repHigh + 2}–${repHigh + 5} reps trước`, kg: topKg, reps: repHigh + 2, up: true };
-        }
-        return { text: `Đạt ${repHigh} reps mọi hiệp → tăng lên ${next}kg, về ${repLow || repHigh} reps`, kg: next, reps: repLow, up: true };
-      }
-      if (type === 'band') return { text: `Đạt ${repHigh} reps mọi hiệp → đổi dây nặng hơn`, up: true };
-      return { text: `Đạt ${repHigh} reps mọi hiệp → thêm tạ/biến thể khó hơn`, up: true };
-    }
-    if (repLow && minR < repLow) return { text: `Có hiệp dưới ${repLow} reps → giữ ${topKg ? topKg + 'kg' : 'mức cũ'}, ưu tiên đủ reps`, kg: topKg || null };
-    return { text: `Giữ ${topKg ? topKg + 'kg' : 'mức cũ'}, cố thêm 1 rep (mục tiêu ${repHigh})`, kg: topKg || null, reps: Math.min(repHigh, minR + 1) };
+    const minRir = rirs.length ? Math.min(...rirs) : null;
+    const repLow = target && target.repLow ? target.repLow : null;
+    const repHigh = target && target.repHigh ? target.repHigh : null;
+    const rirFloor = (target && target.rirFloor !== undefined) ? target.rirFloor : 1;
+    let grade = 'IN_BAND';
+    if (repHigh && minReps >= repHigh) grade = (minRir !== null && minRir < rirFloor) ? 'GRIND_TOP' : 'HIT_TOP';
+    else if (repLow && minReps < repLow) grade = 'BELOW_FLOOR';
+    return { date: entry.workout.date, work, load, minReps, minRir, grade, assisted };
   }
 
-  const isDumbbellName = n => /\bDB\b|dumbbell|tạ đơn|goblet|lateral|curl|fly|one-arm|lunge|split squat|calf/i.test(n || '');
+  function resolveReadinessForGate(db, date, opts) {
+    if (opts && opts.readiness !== undefined) return opts.readiness;
+    const gt = (root && root.GymTools) || (typeof globalThis !== 'undefined' && globalThis.GymTools) || null;
+    if (gt && typeof gt.computeReadinessV2 === 'function') {
+      const r2 = gt.computeReadinessV2(db, date);
+      if (r2) return r2;
+    }
+    return readiness(db, date);
+  }
+
+  function evaluateProgression(db, item, excludeId, kgStepOrOpts = 1) {
+    const histRaw = exerciseHistory(db, item.exerciseId, excludeId).slice(0, 6);
+    if (!histRaw.length) return null;
+    const opts = (kgStepOrOpts && typeof kgStepOrOpts === 'object') ? kgStepOrOpts : { kgStep: kgStepOrOpts };
+    const cfg = Object.assign({}, DEFAULT_PROGRESSION, (db && db.settings && db.settings.progression) || {}, opts);
+    const kgStep = num(opts.kgStep) || num(db && db.settings && db.settings.kgStep) || 1;
+    const type = item.type;
+    if (type === 'cardio' || type === 'info') return null;
+
+    const ex = resolveExMeta(db, item);
+    const assisted = isAssisted(ex, item);
+    const target = Object.assign({}, item.target || {}, { rirFloor: cfg.rirFloor });
+    const { repLow, repHigh } = target;
+
+    const sessions = histRaw.map(e => classifySession(e, target, ex)).filter(Boolean);
+    if (!sessions.length) return null;
+    const latest = sessions[0];
+
+    if (type === 'timed') {
+      const best = Math.max(...latest.work.map(s => num(s.sec) || 0));
+      return { status: 'add_reps', text: `Lần trước tối đa ${best}s → thử ${best + 5}s`, sec: best + 5 };
+    }
+    if (!repHigh) {
+      return { status: 'info', text: `Lần trước: ${latest.work.map(s => describeSet(s, type, ex)).join(', ')}` };
+    }
+
+    const latestLoad = latest.load;
+    const isDb = !assisted && (type === 'unilateral' || isDumbbellName(item.name, ex));
+    const owned = isDb ? ownedDumbbells(db) : [];
+    const step = assisted ? Math.max(kgStep, 2.5) : (isDb ? Math.max(kgStep, 1) : kgStep);
+    const fmtLoad = k => assisted ? `-${k}kg trợ lực` : (k ? `${k}kg` : 'mức cũ');
+
+    // 1. Multi-session stall / auto-deload detector (deloadMisses consecutive BELOW_FLOOR sessions)
+    if (repLow && latest.grade === 'BELOW_FLOOR') {
+      let misses = 0;
+      for (const sc of sessions) {
+        const sameOrHarder = assisted ? (sc.load <= latestLoad + 0.01) : (sc.load >= latestLoad - 0.01);
+        if (sc.grade === 'BELOW_FLOOR' && sameOrHarder) misses++;
+        else break;
+      }
+      if (misses >= cfg.deloadMisses) {
+        let deloadKg = latestLoad;
+        if (assisted) {
+          deloadKg = round1(latestLoad + Math.max(step, 2.5));
+        } else if (owned.length) {
+          const dn = owned.filter(k => k < latestLoad);
+          deloadKg = dn.length ? dn[dn.length - 1] : Math.max(step, round1(latestLoad * (1 - cfg.deloadPct)));
+        } else if (latestLoad > 0) {
+          deloadKg = Math.max(step, round1(Math.round((latestLoad * (1 - cfg.deloadPct)) / step) * step));
+        }
+        return {
+          status: 'deload', deload: true, up: false, kg: deloadKg, reps: repLow, misses,
+          text: assisted
+            ? `Thiếu reps ${misses} buổi liên tiếp dưới ${repLow} → deload tăng trợ lực lên -${deloadKg}kg để tập sạch`
+            : `Dưới ${repLow} reps ${misses} buổi liên tiếp → deload giảm ~10% còn ${deloadKg}kg, lấy lại form`,
+        };
+      }
+      return { status: 'hold_floor', up: false, kg: assisted ? latestLoad : (latestLoad || null), text: `Có hiệp dưới ${repLow} reps → giữ ${fmtLoad(latestLoad)}, ưu tiên đủ reps` };
+    }
+
+    // 2. RIR 0 grind on repHigh -> consolidate before bumping load
+    if (latest.grade === 'GRIND_TOP') {
+      return { status: 'consolidate', up: false, kg: assisted ? latestLoad : (latestLoad || null), reps: repHigh, text: `Đạt ${repHigh} reps nhưng có hiệp RIR 0 → giữ ${fmtLoad(latestLoad)}, lần này để dư 1–2 reps` };
+    }
+
+    // 3. HIT_TOP: count consecutive qualifying sessions at the same load
+    if (latest.grade === 'HIT_TOP') {
+      let streak = 0;
+      for (const sc of sessions) {
+        if (sc.grade === 'HIT_TOP' && Math.abs(sc.load - latestLoad) <= 0.01) streak++;
+        else break;
+      }
+
+      // Compute proposed next load
+      let nextKg = latestLoad;
+      let bigJump = false;
+      let atMaxDb = false;
+      let graduateTo = null;
+
+      if (assisted) {
+        nextKg = Math.max(0, round1(latestLoad - step));
+        if (nextKg === 0 && latestLoad <= step) {
+          graduateTo = (ex && ex.id === 'mach-assisted-dip') ? 'x-dip' : 'x-pullup';
+        }
+      } else if (type === 'weight' || type === 'unilateral') {
+        nextKg = round1(latestLoad + step);
+        if (owned.length) {
+          const up = owned.filter(k => k > latestLoad);
+          if (!up.length) { atMaxDb = true; nextKg = latestLoad; }
+          else {
+            nextKg = up[0];
+            if (nextKg - latestLoad > Math.max(2.5, latestLoad * 0.15)) bigJump = true;
+          }
+        }
+      }
+
+      // 3a. Readiness v2 low-day gate: hold & arm progression for next recovered session
+      const rdDate = opts.date || localDate();
+      const rd = cfg.readinessGate ? resolveReadinessForGate(db, rdDate, opts) : null;
+      if (cfg.readinessGate && rd && rd.level === 'low') {
+        return {
+          status: 'armed_readiness', armed: true, up: false,
+          kg: assisted ? latestLoad : (latestLoad || null), reps: repLow || repHigh,
+          streak, nextKg,
+          text: `Hồi phục thấp (Readiness ${rd.score ?? 'thấp'}) → giữ ${fmtLoad(latestLoad)} (RIR 3), đã sẵn sàng lên mức mới ở buổi khoẻ`,
+        };
+      }
+
+      // 3b. 2-session confirmation gate (default confirmSessions: 2)
+      if (streak < cfg.confirmSessions) {
+        const targetNextTxt = assisted
+          ? (graduateTo ? 'bỏ trợ lực (0kg)' : `giảm trợ lực còn -${nextKg}kg`)
+          : (type === 'band' ? 'dây nặng hơn' : (atMaxDb ? `${repHigh + 2} reps` : `${nextKg}kg`));
+        return {
+          status: 'hold_confirm', up: false,
+          kg: assisted ? latestLoad : (latestLoad || null), reps: repHigh,
+          streak, confirmSessions: cfg.confirmSessions, nextKg, canOverrideEarly: true,
+          text: `Đạt ${repHigh} reps lần ${streak}/${cfg.confirmSessions} → lặp lại sạch hôm nay để mở khoá ${targetNextTxt}`,
+        };
+      }
+
+      // 3c. Confirmed progression!
+      if (assisted) {
+        if (graduateTo) {
+          return {
+            status: 'graduate', up: true, kg: 0, reps: repLow, streak, graduateTo,
+            text: `Đạt ${repHigh} reps (${streak} buổi) → bỏ trợ lực (0kg) hoặc chuyển sang bài tự trọng (${graduateTo === 'x-dip' ? 'Dips' : 'Pull-up'})`,
+          };
+        }
+        return {
+          status: 'progress', up: true, kg: nextKg, reps: repLow, streak,
+          text: `Đạt ${repHigh} reps (${streak} buổi) → giảm trợ lực xuống -${nextKg}kg, về ${repLow || repHigh} reps`,
+        };
+      }
+      if (type === 'weight' || type === 'unilateral') {
+        if (atMaxDb) return { status: 'progress', text: `Đã dùng quả nặng nhất (${latestLoad}kg) → tăng reps lên ${repHigh + 3}–${repHigh + 8} hoặc thêm 1 hiệp`, kg: latestLoad, reps: repHigh + 2, up: true, streak };
+        if (bigJump) return { status: 'bridge', text: `Quả kế tiếp ${nextKg}kg nhảy quá lớn (+${Math.round((nextKg - latestLoad) / latestLoad * 100)}%) → giữ ${latestLoad}kg, lên ${repHigh + 2}–${repHigh + 5} reps trước`, kg: latestLoad, reps: repHigh + 2, up: true, streak };
+        return { status: 'progress', text: `Đạt ${repHigh} reps mọi hiệp → tăng lên ${nextKg}kg, về ${repLow || repHigh} reps`, kg: nextKg, reps: repLow, up: true, streak };
+      }
+      if (type === 'band') return { status: 'progress', text: `Đạt ${repHigh} reps mọi hiệp → đổi dây nặng hơn`, up: true, streak };
+      return { status: 'progress', text: `Đạt ${repHigh} reps mọi hiệp → thêm tạ/biến thể khó hơn`, up: true, streak };
+    }
+
+    // 4. In-band rep building
+    return { status: 'add_reps', up: false, kg: assisted ? latestLoad : (latestLoad || null), reps: Math.min(repHigh, latest.minReps + 1), text: `Giữ ${fmtLoad(latestLoad)}, cố thêm 1 rep (mục tiêu ${repHigh})` };
+  }
+
+  function suggestion(db, item, excludeId, kgStep = 1) {
+    return evaluateProgression(db, item, excludeId, kgStep);
+  }
+
+  function isDumbbellName(n, exOrMeta) {
+    if (exOrMeta && typeof exOrMeta === 'object') {
+      if (exOrMeta.loadMode === 'per_side_db' || exOrMeta.equipment === 'dumbbell') return true;
+      if (exOrMeta.loadMode && exOrMeta.loadMode !== 'per_side_db') return false;
+      if (exOrMeta.equipment && exOrMeta.equipment !== 'dumbbell') return false;
+    }
+    const s = String(n || '');
+    if (/\b(barbell|machine|cable|smith|pec\s*deck|ez[- ]?bar|band|kettlebell|máy|tạ đòn|cáp|dây)\b/i.test(s)) return false;
+    return /\bDB\b|dumbbell|tạ đơn|goblet/i.test(s);
+  }
   function ownedDumbbells(db) { return ((db.settings && db.settings.dumbbells) || []).map(num).filter(v => v > 0).sort((a, b) => a - b); }
 
   // One-time move to program v2: replace a template only if it is still the original GPT list; log weights per dumbbell.
@@ -521,13 +764,20 @@
     return out;
   }
   function e1rmSeries(db, exId) {
+    const ex = (db && Array.isArray(db.exercises)) ? db.exercises.find(x => x && x.id === exId) : null;
+    const assisted = isAssisted(ex);
     const pts = [];
     for (const { workout, item } of exerciseHistory(db, exId).reverse()) {
-      const bw = item.type === 'bodyweight' ? recentBodyWeight(db, workout.date) : null;
+      const isAss = assisted || isAssisted(ex, item);
+      const bw = (item.type === 'bodyweight' || isAss) ? recentBodyWeight(db, workout.date) : null;
       let best = null, top = null;
       for (const s of item.sets.filter(isWork)) {
-        const v = e1rm(s, item.type, bw); if (v !== null && (best === null || v > best)) best = v;
-        const k = num(s.kg); if (k !== null && (top === null || k > top)) top = k;
+        const v = e1rm(s, item.type, bw, ex || item); if (v !== null && (best === null || v > best)) best = v;
+        const k = num(s.kg);
+        if (k !== null) {
+          if (isAss) { if (top === null || k < top) top = k; }
+          else if (top === null || k > top) top = k;
+        }
       }
       const reps = Math.max(0, ...item.sets.filter(isWork).map(s => setReps(s, item.type) || 0));
       pts.push({ date: workout.date, e1rm: best, kg: top, reps });
@@ -546,7 +796,11 @@
   const CSV_COLS = ['date', 'workout', 'workout_id', 'exercise_id', 'exercise', 'type', 'muscle', 'set', 'warmup', 'kg', 'reps', 'reps_b', 'rir', 'rir_b', 'band', 'seconds', 'minutes', 'km', 'rpe', 'volume_kg', 'e1rm_kg', 'set_time', 'workout_start', 'duration_min', 'session_rpe', 'sleep_h', 'body_kg', 'set_note', 'exercise_note', 'workout_note'];
   function csvCell(v) {
     if (v === null || v === undefined) return '';
-    const s = String(v);
+    let s = String(v);
+    // Neutralize spreadsheet CSV formula injection (=, +, -, @, tab, CR) on string cells
+    if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) {
+      s = "'" + s;
+    }
     return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
   }
   // One row per completed set. Unfinished (unchecked) sets are never exported.
@@ -559,6 +813,9 @@
     const ws = [...finished(db)].sort((a, b) => (a.date + (a.startedAt || '')).localeCompare(b.date + (b.startedAt || '')));
     for (const w of ws) {
       for (const it of w.items) {
+        const ex = exMap[it.exerciseId] || it;
+        const needBw = it.type === 'bodyweight' || isAssisted(ex, it);
+        const bw = needBw ? recentBodyWeight(db, w.date) : null;
         let n = 0;
         for (const s of it.sets) {
           if (!isDone(s)) continue;
@@ -568,7 +825,7 @@
             muscle: ((exMap[it.exerciseId] || {}).muscles || [])[0] || '', set: n, warmup: s.warmup ? 1 : 0,
             kg: num(s.kg), reps: num(s.reps), reps_b: num(s.repsB), rir: num(s.rir), rir_b: num(s.rirB), band: s.band || '',
             seconds: num(s.sec), minutes: num(s.min), km: num(s.km), rpe: num(s.rpe),
-            volume_kg: setVolume(s, it.type) || '', e1rm_kg: e1rm(s, it.type, it.type === 'bodyweight' ? recentBodyWeight(db, w.date) : null), set_time: s.at || '',
+            volume_kg: setVolume(s, it.type, bw, ex) || '', e1rm_kg: e1rm(s, it.type, bw, ex), set_time: s.at || '',
             workout_start: w.startedAt || '', duration_min: durationOf(w), session_rpe: num(w.rpe), sleep_h: num(w.sleepH),
             body_kg: bodyOn(w.date), set_note: s.note || '', exercise_note: it.note || '', workout_note: w.notes || '',
           };
@@ -1093,11 +1350,11 @@
   function byId(arr) { const o = {}; for (const x of arr) o[x.id] = x; return o; }
 
   const api = {
-    SCHEMA, TYPES, MUSCLES, uid, localDate, parseDate, addDays, weekStart, num, round1, clone, byId,
-    emptyDB, seedDB, mergeSeed, normalizeDB, newWorkout, newItem, isDone, isWork, setReps, e1rm, recentBodyWeight, setVolume, setFilled, describeSet,
-    finished, sortedDesc, bumpRev, exerciseHistory, lastPerformance, bests, detectPR, suggestion, workoutStats, durationOf,
+    SCHEMA, TYPES, MUSCLES, DEFAULT_PROGRESSION, uid, localDate, parseDate, addDays, weekStart, num, round1, clone, byId,
+    emptyDB, seedDB, mergeSeed, normalizeDB, newWorkout, newItem, isDone, isWork, setReps, isAssisted, isAssistedBand, effectiveKg, e1rm, recentBodyWeight, setVolume, setFilled, describeSet,
+    finished, sortedDesc, bumpRev, exerciseHistory, lastPerformance, bests, detectPR, classifySession, evaluateProgression, suggestion, workoutStats, durationOf,
     supersetLabels, normalizeSupersetGroups, toggleSuperset, nextActiveSet, shouldStartFullRest,
-    muscleSetsByWeek, e1rmSeries, streakWeeks, CSV_COLS, toCSV, backupJSON, summaryText, parseBackup, importLegacyV4, mergeWorkouts,
+    muscleSetsByWeek, e1rmSeries, streakWeeks, CSV_COLS, csvCell, toCSV, backupJSON, summaryText, parseBackup, importLegacyV4, mergeWorkouts,
     nextTemplate, ownedDumbbells, isDumbbellName, migrateProgramV2,
     sleepByNight, ingestHealth, ingestMiCloud, matchSession, fillFromHealth, readiness, median, HR_ZONES, maxHrFor, zoneOf, zoneMinutes,
     GOALS, latestWeight, bmr, tdee, weightTrend, nutritionTargets, intake, DAILY_COLS, toDailyCSV,

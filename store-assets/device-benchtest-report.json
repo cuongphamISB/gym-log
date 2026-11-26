@@ -1,15 +1,15 @@
 {
   "app": "Gym Log PWA / Android v2.0.0",
-  "generatedAt": "2026-11-26T03:08:30.319Z",
-  "startedAt": "2026-11-26T03:07:06.276Z",
-  "totalDurationMs": 84042,
+  "generatedAt": "2026-11-26T13:28:22.872Z",
+  "startedAt": "2026-11-26T13:26:05.570Z",
+  "totalDurationMs": 137301,
   "playwrightSource": "C:\\Users\\Admin\\Anzi app\\gatero-web.wave5\\node_modules\\playwright",
   "summary": {
-    "devicesTested": 6,
-    "devicesPassed": 6,
+    "devicesTested": 8,
+    "devicesPassed": 8,
     "devicesFailed": 0,
-    "totalAssertions": 181,
-    "passedAssertions": 181,
+    "totalAssertions": 274,
+    "passedAssertions": 274,
     "totalConsoleErrors": 0,
     "totalPageErrors": 0,
     "totalHorizontalOverflows": 0,
@@ -24,7 +24,7 @@
       "viewport": "320x568",
       "dpr": 2,
       "passed": true,
-      "durationMs": 19586,
+      "durationMs": 23011,
       "metrics": {
         "consoleErrors": 0,
         "pageErrors": 0,
@@ -44,15 +44,51 @@
         },
         "responsiveChrome": {
           "navWidth": 320,
-          "navHeight": 60,
+          "navHeight": 61,
           "sideDisplay": "none",
           "sideWidth": 0,
           "dashCols": "none"
         }
       },
       "uiGlitches": [],
-      "assertionsPassed": 29,
-      "assertionsTotal": 29
+      "assertionsPassed": 32,
+      "assertionsTotal": 32
+    },
+    {
+      "device": "compact-mobile-360",
+      "name": "Compact Mobile 360",
+      "viewport": "360x800",
+      "dpr": 2,
+      "passed": true,
+      "durationMs": 20716,
+      "metrics": {
+        "consoleErrors": 0,
+        "pageErrors": 0,
+        "failedRequests": 0,
+        "overflowStagesChecked": 25,
+        "horizontalOverflowCount": 0,
+        "uiGlitchesCount": 0,
+        "programsCount": 10,
+        "exercisesCount": 238,
+        "warmupSetsGenerated": 3,
+        "csvImportedWorkouts": 2,
+        "shareCardPng": {
+          "filename": "GymLog_20261126_share.png",
+          "width": 1080,
+          "height": 1350,
+          "bytes": 368728
+        },
+        "responsiveChrome": {
+          "navWidth": 360,
+          "navHeight": 61,
+          "sideDisplay": "none",
+          "sideWidth": 0,
+          "dashCols": "none"
+        }
+      },
+      "uiGlitches": [],
+      "assertionsPassed": 38,
+      "assertionsTotal": 38
     },
     {
       "device": "iphone-15-pro",
@@ -60,7 +96,7 @@
       "viewport": "390x844",
       "dpr": 3,
       "passed": true,
-      "durationMs": 17559,
+      "durationMs": 19946,
       "metrics": {
         "consoleErrors": 0,
         "pageErrors": 0,
@@ -80,15 +116,15 @@
         },
         "responsiveChrome": {
           "navWidth": 390,
-          "navHeight": 65,
+          "navHeight": 66,
           "sideDisplay": "none",
           "sideWidth": 0,
           "dashCols": "none"
         }
       },
       "uiGlitches": [],
-      "assertionsPassed": 29,
-      "assertionsTotal": 29
+      "assertionsPassed": 32,
+      "assertionsTotal": 32
     },
     {
       "device": "xiaomi-14-ultra",
@@ -96,7 +132,7 @@
       "viewport": "412x915",
       "dpr": 3,
       "passed": true,
-      "durationMs": 17892,
+      "durationMs": 20626,
       "metrics": {
         "consoleErrors": 0,
         "pageErrors": 0,
@@ -116,15 +152,15 @@
         },
         "responsiveChrome": {
           "navWidth": 412,
-          "navHeight": 65,
+          "navHeight": 66,
           "sideDisplay": "none",
           "sideWidth": 0,
           "dashCols": "none"
         }
       },
       "uiGlitches": [],
-      "assertionsPassed": 29,
-      "assertionsTotal": 29
+      "assertionsPassed": 32,
+      "assertionsTotal": 32
     },
     {
       "device": "galaxy-z-fold-ipad-mini",
@@ -132,7 +168,7 @@
       "viewport": "768x1024",
       "dpr": 2,
       "passed": true,
-      "durationMs": 7894,
+      "durationMs": 12591,
       "metrics": {
         "consoleErrors": 0,
         "pageErrors": 0,
@@ -159,8 +195,8 @@
         }
       },
       "uiGlitches": [],
-      "assertionsPassed": 31,
-      "assertionsTotal": 31
+      "assertionsPassed": 34,
+      "assertionsTotal": 34
     },
     {
       "device": "landscape-gym-stand-hud",
@@ -168,7 +204,7 @@
       "viewport": "844x390",
       "dpr": 2,
       "passed": true,
-      "durationMs": 12216,
+      "durationMs": 15307,
       "metrics": {
         "consoleErrors": 0,
         "pageErrors": 0,
@@ -195,8 +231,44 @@
         }
       },
       "uiGlitches": [],
-      "assertionsPassed": 31,
-      "assertionsTotal": 31
+      "assertionsPassed": 34,
+      "assertionsTotal": 34
+    },
+    {
+      "device": "desktop-1280",
+      "name": "Desktop 1280",
+      "viewport": "1280x800",
+      "dpr": 1,
+      "passed": true,
+      "durationMs": 13601,
+      "metrics": {
+        "consoleErrors": 0,
+        "pageErrors": 0,
+        "failedRequests": 0,
+        "overflowStagesChecked": 25,
+        "horizontalOverflowCount": 0,
+        "uiGlitchesCount": 0,
+        "programsCount": 10,
+        "exercisesCount": 238,
+        "warmupSetsGenerated": 3,
+        "csvImportedWorkouts": 2,
+        "shareCardPng": {
+          "filename": "GymLog_20261126_share.png",
+          "width": 1080,
+          "height": 1350,
+          "bytes": 366566
+        },
+        "responsiveChrome": {
+          "navWidth": 96,
+          "navHeight": 800,
+          "sideDisplay": "flex",
+          "sideWidth": 320,
+          "dashCols": "430.078px 337.922px"
+        }
+      },
+      "uiGlitches": [],
+      "assertionsPassed": 36,
+      "assertionsTotal": 36
     },
     {
       "device": "desktop-3-pane",
@@ -204,7 +276,7 @@
       "viewport": "1440x900",
       "dpr": 1,
       "passed": true,
-      "durationMs": 8449,
+      "durationMs": 10816,
       "metrics": {
         "consoleErrors": 0,
         "pageErrors": 0,
@@ -231,8 +303,8 @@
         }
       },
       "uiGlitches": [],
-      "assertionsPassed": 32,
-      "assertionsTotal": 32
+      "assertionsPassed": 36,
+      "assertionsTotal": 36
     }
   ]
 }

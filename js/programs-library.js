@@ -2103,13 +2103,14 @@
   function defaultOnboardingState(db) {
     const p = (db && db.profile) || {};
     const n = (db && db.nutrition) || {};
+    const fresh = !db || (!isExistingInstall(db) && !p.heightCm && !p.age);
     return {
-      sex: p.sex === 'female' ? 'female' : p.sex === 'male' ? 'male' : 'any',
-      goal: n.goal === 'cut' ? 'fat_loss' : 'muscle',
+      sex: fresh ? 'any' : (p.sex === 'female' ? 'female' : p.sex === 'male' ? 'male' : 'any'),
+      goal: fresh ? null : (n.goal === 'cut' ? 'fat_loss' : 'muscle'),
       experience: 'beginner',
       equipment: 'full_gym',
       daysPerWeek: 4,
-      minutes: 45,
+      minutes: 50,
     };
   }
 
@@ -2161,57 +2162,56 @@
     const C = UI_COPY[isEn ? 'en' : 'vi'];
     const st = Object.assign(defaultOnboardingState(state && state.db), state || {});
     const eqPrimary = Array.isArray(st.equipment) ? (st.equipment[0] || 'full_gym') : (st.equipment || 'full_gym');
+    const selectedGoal = st.goal ? normGoal(st.goal) : null;
     const norm = {
       sex: normSex(st.sex),
-      goal: normGoal(st.goal),
+      goal: selectedGoal || 'muscle',
       experience: normExp(st.experience),
       equipment: eqPrimary,
       daysPerWeek: Number(st.daysPerWeek) || 4,
-      minutes: Number(st.minutes) || 45,
+      minutes: Number(st.minutes) || 50,
     };
 
     const exercises = (state && state.exercises) || (root.SEED && root.SEED.exercises) || SUPPLEMENTAL_EXERCISES;
     const recs = recommend(norm, isEn ? 'en' : 'vi');
+    const showBack = !!(state && state.showBack);
 
     let h = `<div class="page-head">
-      <button class="iconbtn" data-act="back" aria-label="Back">‹</button>
-      <div class="t"><b>${esc(C.onbTitle)}</b><small>${esc(C.onbEyebrow)}</small></div>
-      <button class="btn sm ghost" data-act="onbSkip">${esc(C.onbSkip)}</button>
+      ${showBack ? '<button class="iconbtn" data-act="back" aria-label="Back">‹</button>' : ''}
+      <div class="t"><b id="pageDialogTitle">${esc(C.onbTitle)}</b><small>${esc(C.onbEyebrow)}</small></div>
     </div>`;
 
     h += `<div class="card" style="margin-top:8px">
       <label class="f">${esc(C.sexLabel)}</label>
-      <div class="chips" style="margin-bottom:12px">
-        ${C.sexOpts.map(([k, lbl]) => `<button class="chip ${norm.sex === k ? 'on' : ''}" data-act="onbPick" data-field="sex" data-val="${esc(k)}">${esc(lbl)}</button>`).join('')}
+      <div class="row wrap" style="gap:8px;margin-bottom:12px">
+        ${C.sexOpts.map(([k, lbl]) => `<button class="chip ${norm.sex === k ? 'on' : ''}" aria-pressed="${norm.sex === k ? 'true' : 'false'}" data-act="onbPick" data-field="sex" data-val="${esc(k)}">${esc(lbl)}</button>`).join('')}
       </div>
 
       <label class="f">${esc(C.goalLabel)}</label>
       <div class="row wrap" style="gap:8px;margin-bottom:12px">
-        ${C.goalOpts.map(([k, lbl]) => `<button class="chip ${norm.goal === k ? 'on' : ''}" data-act="onbPick" data-field="goal" data-val="${esc(k)}">${esc(lbl)}</button>`).join('')}
+        ${C.goalOpts.map(([k, lbl]) => `<button class="chip ${selectedGoal === k ? 'on' : ''}" aria-pressed="${selectedGoal === k ? 'true' : 'false'}" data-act="onbPick" data-field="goal" data-val="${esc(k)}">${esc(lbl)}</button>`).join('')}
       </div>
 
       <label class="f">${esc(C.expLabel)}</label>
-      <div class="chips" style="margin-bottom:12px">
-        ${C.expOpts.map(([k, lbl]) => `<button class="chip ${norm.experience === k ? 'on' : ''}" data-act="onbPick" data-field="experience" data-val="${esc(k)}">${esc(lbl)}</button>`).join('')}
+      <div class="row wrap" style="gap:8px;margin-bottom:12px">
+        ${C.expOpts.map(([k, lbl]) => `<button class="chip ${norm.experience === k ? 'on' : ''}" aria-pressed="${norm.experience === k ? 'true' : 'false'}" data-act="onbPick" data-field="experience" data-val="${esc(k)}">${esc(lbl)}</button>`).join('')}
       </div>
 
       <label class="f">${esc(C.eqLabel)}</label>
       <div class="row wrap" style="gap:8px;margin-bottom:12px">
-        ${C.eqOpts.map(([k, lbl]) => `<button class="chip ${normEquipList(norm.equipment)[0] === k ? 'on' : ''}" data-act="onbPick" data-field="equipment" data-val="${esc(k)}">${esc(lbl)}</button>`).join('')}
+        ${C.eqOpts.map(([k, lbl]) => `<button class="chip ${normEquipList(norm.equipment)[0] === k ? 'on' : ''}" aria-pressed="${normEquipList(norm.equipment)[0] === k ? 'true' : 'false'}" data-act="onbPick" data-field="equipment" data-val="${esc(k)}">${esc(lbl)}</button>`).join('')}
       </div>
 
-      <div class="grid2">
-        <div>
-          <label class="f">${esc(C.daysLabel)}</label>
-          <div class="chips">
-            ${[3, 4, 6].map(d => `<button class="chip ${norm.daysPerWeek === d ? 'on' : ''}" data-act="onbPick" data-field="daysPerWeek" data-val="${d}">${d}b</button>`).join('')}
-          </div>
+      <div style="margin-bottom:12px">
+        <label class="f">${esc(C.daysLabel)}</label>
+        <div class="row wrap" style="gap:8px">
+          ${[3, 4, 6].map(d => `<button class="chip ${norm.daysPerWeek === d ? 'on' : ''}" aria-pressed="${norm.daysPerWeek === d ? 'true' : 'false'}" data-act="onbPick" data-field="daysPerWeek" data-val="${d}">${d}b</button>`).join('')}
         </div>
-        <div>
-          <label class="f">${esc(C.minLabel)}</label>
-          <div class="chips">
-            ${[30, 40, 50, 60].map(m => `<button class="chip ${norm.minutes === m ? 'on' : ''}" data-act="onbPick" data-field="minutes" data-val="${m}">${m}′</button>`).join('')}
-          </div>
+      </div>
+      <div>
+        <label class="f">${esc(C.minLabel)}</label>
+        <div class="row wrap" style="gap:8px">
+          ${[30, 40, 50, 60].map(m => `<button class="chip ${norm.minutes === m ? 'on' : ''}" aria-pressed="${norm.minutes === m ? 'true' : 'false'}" data-act="onbPick" data-field="minutes" data-val="${m}">${m}′</button>`).join('')}
         </div>
       </div>
     </div>`;
@@ -2224,7 +2224,7 @@
       const trSum = isEn ? r.summaryEn : r.summaryVi;
       const isTop = idx === 0;
       h += `<div class="card" style="${isTop ? 'border-color:rgba(212,255,58,.55);background:linear-gradient(160deg,#1b2210 0%,#13161b 60%)' : ''}">
-        <div class="between" style="margin-bottom:6px;gap:8px">
+        <div class="between" style="flex-wrap:wrap;margin-bottom:6px;gap:6px 8px">
           <span class="badge ${isTop ? 'acc' : ''}">#${r.rank} ${isTop ? esc(C.bestMatch) + ' · ' : ''}${r.matchPct}% ${esc(C.matchSuffix)}</span>
           <span class="tiny muted num">${r.daysPerWeek} ${esc(C.daysUnit)} · ~${r.minutes} ${esc(C.minUnit)}</span>
         </div>
@@ -2242,6 +2242,7 @@
       </div>`;
     });
 
+    h += `<button class="btn ghost wide" style="margin:6px 0 8px" data-act="onbSkip">${esc(C.onbSkip)}</button>`;
     h += `<p class="tiny muted" style="text-align:center;margin:8px 0 16px">${esc(C.safeNote)}</p>`;
     return h;
   }

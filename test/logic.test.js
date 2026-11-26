@@ -100,6 +100,13 @@ test('double progression suggestion', () => {
   const db = L.seedDB(SEED);
   doneWorkout(db, '2026-11-02', 'strength-a-0', [{ kg: 20, reps: 12 }, { kg: 20, reps: 12 }, { kg: 20, reps: 12, warmup: false }]);
   const it = L.newItem(db, db.exercises[0], db.templates[0].items[0]);
+  // 1st repHigh session holds for 2-session confirmation by default
+  const sHold = L.suggestion(db, it, null, 1);
+  assert.equal(sHold.status, 'hold_confirm');
+  assert.equal(sHold.kg, 20);
+  assert.ok(!sHold.up);
+  // 2nd consecutive repHigh session at same load advances to 21kg
+  doneWorkout(db, '2026-11-03', 'strength-a-0', [{ kg: 20, reps: 12 }, { kg: 20, reps: 12 }, { kg: 20, reps: 12 }]);
   const s = L.suggestion(db, it, null, 1);
   assert.equal(s.kg, 21); assert.ok(s.up);
   doneWorkout(db, '2026-11-04', 'strength-a-0', [{ kg: 21, reps: 9 }, { kg: 21, reps: 8 }]);
@@ -331,8 +338,10 @@ test('progression v2: owned dumbbells, big jumps, RIR 0 grinding', () => {
   const ex = db.exercises.find(e => e.id === 'strength-c-2'); // DB Shoulder Press 8-12
   const tpl = db.templates.find(t => t.id === 'strength-c').items.find(i => i.exerciseId === ex.id);
   const it = L.newItem(db, ex, tpl);
+  doneWorkout(db, '2026-11-11', ex.id, [{ kg: 6, reps: 12, rir: 2 }, { kg: 6, reps: 12, rir: 2 }]);
   doneWorkout(db, '2026-11-13', ex.id, [{ kg: 6, reps: 12, rir: 2 }, { kg: 6, reps: 12, rir: 2 }]);
   assert.equal(L.suggestion(db, it, null, 1).kg, 8);              // next owned dumbbell, not 7
+  doneWorkout(db, '2026-11-14', ex.id, [{ kg: 8, reps: 12, rir: 1 }, { kg: 8, reps: 12, rir: 2 }]);
   doneWorkout(db, '2026-11-15', ex.id, [{ kg: 8, reps: 12, rir: 1 }, { kg: 8, reps: 12, rir: 2 }]);
   const s = L.suggestion(db, it, null, 1);                          // 8 -> 12 is +50%: grow reps first
   assert.equal(s.kg, 8); assert.match(s.text, /nhảy quá lớn/);
@@ -340,6 +349,7 @@ test('progression v2: owned dumbbells, big jumps, RIR 0 grinding', () => {
   assert.match(L.suggestion(db, it, null, 1).text, /RIR 0/);        // ground out: hold the weight
   // barbell-type lift is not snapped to dumbbells
   const rdl = db.exercises.find(e => e.id === 'strength-b-0');
+  doneWorkout(db, '2026-11-16', rdl.id, [{ kg: 80, reps: 12, rir: 2 }, { kg: 80, reps: 12, rir: 2 }]);
   doneWorkout(db, '2026-11-18', rdl.id, [{ kg: 80, reps: 12, rir: 2 }, { kg: 80, reps: 12, rir: 2 }]);
   assert.equal(L.suggestion(db, L.newItem(db, rdl, db.templates[1].items[0]), null, 2.5).kg, 82.5);
 });
@@ -812,6 +822,198 @@ test('Security & CI hardening: backup ID/date sanitization, shortSet/attribute X
   // 4. CI workflow checks non-empty merged manifests before ! grep -q
   const wfSrc = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'android.yml'), 'utf8');
   assert.ok(wfSrc.includes('[ -s "$SIDELOAD_MF" ] && [ -s "$PLAY_MF" ]'), 'android.yml must verify non-empty manifest paths before ! grep -q');
+});
+
+// =========================================================================
+// Round 2 AutoSim Regression Suite (DEF-R0-1, DEF-R0-2, DEF-R0-3)
+// =========================================================================
+
+test('DEF-R0-2(1): Assisted counterweight machines invert PR direction, compute net (BW - assist), and reduce assist on progression', () => {
+  const proSeed = buildFullV2Seed();
+  const db = L.normalizeDB(L.seedDB(proSeed));
+  db.body.push({ date: '2026-11-10', kg: 75 });
+
+  const ex = db.exercises.find(e => e.id === 'mach-assisted-pullup');
+  assert.equal(ex.loadMode, 'assisted_counterweight');
+  assert.equal(L.isAssisted(ex), true);
+
+  // Baseline session: 30kg counterweight x 8 reps -> net 45kg -> e1RM = 45 * (1 + 8/30) = 57.0
+  const mkAssisted = (date, sets) => {
+    const w = L.newWorkout(db, null, date);
+    const it = L.newItem(db, ex, { sets: 2, repLow: 8, repHigh: 12, rest: 90 });
+    it.sets = sets.map(s => ({ done: true, ...s }));
+    w.items.push(it);
+    w.status = 'done'; w.endedAt = w.startedAt;
+    db.workouts.push(w);
+    return { w, it };
+  };
+  mkAssisted('2026-11-12', [{ kg: 30, reps: 8, rir: 2 }, { kg: 30, reps: 8, rir: 2 }]);
+  assert.equal(L.bests(db, ex.id).e1rm, 57);
+  assert.equal(L.bests(db, ex.id).minAssist, 30);
+
+  // Weaker set (higher counterweight 35kg x 8) MUST award [] PRs (never fake kg or e1rm PR!)
+  const wWeaker = L.newWorkout(db, null, '2026-11-15');
+  const itWeaker = L.newItem(db, ex, { sets: 1, repLow: 8, repHigh: 12, rest: 90 });
+  itWeaker.sets = [{ done: true, kg: 35, reps: 8, rir: 2 }];
+  wWeaker.items.push(itWeaker);
+  assert.deepEqual(L.detectPR(db, wWeaker, itWeaker, itWeaker.sets[0]), []);
+
+  // Stronger set (lower counterweight 20kg x 8 -> net 55kg -> e1RM 69.7) MUST award e1rm + assist_min PRs (never 'kg')
+  const wStronger = L.newWorkout(db, null, '2026-11-15');
+  const itStronger = L.newItem(db, ex, { sets: 1, repLow: 8, repHigh: 12, rest: 90 });
+  itStronger.sets = [{ done: true, kg: 20, reps: 8, rir: 2 }];
+  wStronger.items.push(itStronger);
+  const prs = L.detectPR(db, wStronger, itStronger, itStronger.sets[0]);
+  assert.deepEqual(prs.map(p => p.kind).sort(), ['assist_min', 'e1rm']);
+  assert.equal(GymTools.calcSetE1rm({ kg: 20, reps: 8 }, 'weight', 75, ex), 69.7);
+
+  // Two qualifying top-rep sessions at 30kg -> progression recommends REDUCING counterweight (<= 27.5kg)
+  mkAssisted('2026-11-17', [{ kg: 30, reps: 12, rir: 2 }, { kg: 30, reps: 12, rir: 2 }]);
+  mkAssisted('2026-11-20', [{ kg: 30, reps: 12, rir: 2 }, { kg: 30, reps: 12, rir: 2 }]);
+  const sug = L.suggestion(db, L.newItem(db, ex, { sets: 2, repLow: 8, repHigh: 12, rest: 90 }), null, 2.5);
+  assert.equal(sug.status, 'progress');
+  assert.equal(sug.up, true);
+  assert.ok(sug.kg <= 27.5, `expected reduced counterweight <= 27.5kg, got ${sug.kg}`);
+});
+
+test('DEF-R0-2(2): Bodyweight e1RM supports kg===0 continuity while keeping unweighted undefined reps-only', () => {
+  assert.equal(L.e1rm({ kg: 0, reps: 10 }, 'bodyweight', 75), 100);
+  assert.equal(L.e1rm({ kg: 10, reps: 10 }, 'bodyweight', 75), 113.3);
+  assert.equal(L.e1rm({ reps: 10 }, 'bodyweight', 75), null);
+});
+
+test('DEF-R0-2(3): Double-progression v2 enforces 2-session confirmation, Readiness v2 low hold, and 2-miss auto-deload', () => {
+  const proSeed = buildFullV2Seed();
+  const db = L.normalizeDB(L.seedDB(proSeed));
+  const ex = db.exercises.find(e => e.id === 'bb-bench-press');
+  const it = L.newItem(db, ex, { sets: 3, repLow: 8, repHigh: 12, rest: 120 });
+
+  const addSess = (date, sets) => {
+    const w = L.newWorkout(db, null, date);
+    const wi = L.newItem(db, ex, { sets: 3, repLow: 8, repHigh: 12, rest: 120 });
+    wi.sets = sets.map(s => ({ done: true, ...s }));
+    w.items.push(wi); w.status = 'done'; w.endedAt = w.startedAt;
+    db.workouts.push(w);
+  };
+
+  // 1 repHigh session -> hold_confirm (confirmSessions: 2 default)
+  addSess('2026-11-10', [{ kg: 60, reps: 12, rir: 2 }, { kg: 60, reps: 12, rir: 2 }]);
+  const s1 = L.suggestion(db, it, null, { kgStep: 2.5, date: '2026-11-12' });
+  assert.equal(s1.status, 'hold_confirm');
+  assert.equal(s1.kg, 60);
+  assert.equal(s1.up, false);
+
+  // 2nd repHigh session -> advances to 62.5kg
+  addSess('2026-11-13', [{ kg: 60, reps: 12, rir: 2 }, { kg: 60, reps: 12, rir: 2 }]);
+  const s2 = L.suggestion(db, it, null, { kgStep: 2.5, date: '2026-11-15' });
+  assert.equal(s2.status, 'progress');
+  assert.equal(s2.kg, 62.5);
+  assert.equal(s2.up, true);
+
+  // Readiness v2 'low' day -> holds & arms progression instead of bumping load
+  const today = '2026-11-16';
+  for (let i = 1; i <= 20; i++) {
+    db.health.days[L.addDays(today, -i)] = { sleep: { h: 7.5, score: 85, avgHr: 52, breath: 14, spo2: 97 }, restHr: 54 };
+  }
+  db.health.days[today] = { sleep: { h: 5.2, score: 52, avgHr: 65, breath: 17.5, spo2: 93 }, restHr: 65 };
+  global.GymTools = GymTools;
+  const sLow = L.suggestion(db, it, null, { kgStep: 2.5, date: today });
+  assert.equal(sLow.status, 'armed_readiness');
+  assert.equal(sLow.up, false);
+  assert.equal(sLow.kg, 60);
+
+  // 2 consecutive sessions below repLow -> emits status:'deload' with ~-10% load
+  addSess('2026-11-18', [{ kg: 65, reps: 6, rir: 1 }, { kg: 65, reps: 5, rir: 0 }]);
+  addSess('2026-11-21', [{ kg: 65, reps: 6, rir: 1 }, { kg: 65, reps: 6, rir: 1 }]);
+  const sDeload = L.suggestion(db, it, null, { kgStep: 2.5, date: '2026-11-23' });
+  assert.equal(sDeload.status, 'deload');
+  assert.equal(sDeload.deload, true);
+  assert.ok(sDeload.kg < 65 && sDeload.kg >= 55, `expected ~-10% deload load, got ${sDeload.kg}`);
+});
+
+test('DEF-R0-2(4): isDumbbellName removes non-DB false positives and catalog carries clean free-exercise-db biomechanics', () => {
+  assert.equal(L.isDumbbellName('Standing Barbell Biceps Curl'), false);
+  assert.equal(L.isDumbbellName('Machine Lateral Raise'), false);
+  assert.equal(L.isDumbbellName('Pec Deck Machine Fly'), false);
+  assert.equal(L.isDumbbellName('Seated Calf Raise'), false);
+  assert.equal(L.isDumbbellName('Incline Dumbbell Press'), true);
+  assert.equal(L.isDumbbellName('Goblet Squat'), true);
+
+  const proSeed = buildFullV2Seed();
+  const validAnat = new Set(L.MUSCLES);
+  const validFedbMuscles = new Set(CatalogPro.FEDB_MUSCLES);
+  let fedbLinked = 0;
+  for (const e of proSeed.exercises) {
+    assert.ok(e.muscles.every(m => validAnat.has(m)), `non-anatomical muscle in ${e.id}: ${JSON.stringify(e.muscles)}`);
+    assert.ok(typeof e.category === 'string' && e.category.length > 0, `missing category on ${e.id}`);
+    assert.ok(Array.isArray(e.equipmentTags) && e.equipmentTags.length > 0, `missing equipmentTags on ${e.id}`);
+    assert.ok(e.subMuscles && Array.isArray(e.subMuscles.primary), `missing subMuscles on ${e.id}`);
+    for (const m of [...e.subMuscles.primary, ...e.subMuscles.secondary]) {
+      assert.ok(validFedbMuscles.has(m), `invalid free-exercise-db muscle key ${m} on ${e.id}`);
+    }
+    if (e.externalIds && e.externalIds.fedb) fedbLinked++;
+  }
+  assert.ok(fedbLinked >= 70, `expected >= 70 free-exercise-db linked exercises, got ${fedbLinked}`);
+  assert.equal(proSeed.exercises.find(e => e.id === 'bb-ez-curl').barType, 'ez');
+  assert.equal(proSeed.exercises.find(e => e.id === 'mach-smith-squat').barType, 'smith');
+});
+
+test('DEF-R0-2(5): Strong/Hevy CSV maps Barbell Bench, Incline DB Curl, Assisted Pull-Up (-30kg), blocks __proto__, and neutralizes CSV formula injection', () => {
+  const proSeed = buildFullV2Seed();
+  const db = L.normalizeDB(L.seedDB(proSeed));
+  const csv = [
+    'Date,Workout Name,Duration,Exercise Name,Set Order,Weight,Reps,Distance,Seconds,Notes,Workout Notes,RPE,__proto__',
+    '2026-11-22 18:00:00,Upper Power,50m,Bench Press (Barbell),1,80,8,0,0,=CMD|\' /C calc\'!A0,=HYPERLINK("http://evil.example"),8,polluted',
+    '2026-11-22 18:00:00,Upper Power,50m,Incline Dumbbell Curl,1,12,12,0,0,+1+1,,8.5,polluted',
+    '2026-11-22 18:00:00,Upper Power,50m,Incline Dumbbell Curl,2,12,11,0,0,-2+3,,8.5,polluted',
+    '2026-11-22 18:00:00,Upper Power,50m,Pull Up (Assisted),1,-30,10,0,0,@SUM(A1),,8,polluted',
+  ].join('\n');
+
+  const res = GymTools.importExternalWorkoutCSV(csv, db, { unit: 'kg' });
+  assert.equal(({}).polluted, undefined, 'parseCSV must never pollute Object.prototype');
+  assert.equal(res.addedWorkouts, 1);
+  assert.equal(res.createdExercises.length, 0, 'all 3 exercises must match catalog instead of spawning imp-* orphans');
+
+  const w = res.workouts[0];
+  const bench = w.items[0];
+  const benchEx = db.exercises.find(e => e.id === bench.exerciseId);
+  assert.notEqual(bench.exerciseId, 'strength-a-0', 'Bench Press (Barbell) must NOT map to DB Floor Press');
+  assert.equal(benchEx.loadMode, 'barbell_total');
+
+  const curl = w.items[1];
+  assert.equal(curl.exerciseId, 'db-incline-curl');
+
+  const pull = w.items[2];
+  const pullEx = db.exercises.find(e => e.id === pull.exerciseId);
+  assert.equal(pull.exerciseId, 'mach-assisted-pullup');
+  assert.equal(pullEx.loadMode, 'assisted_counterweight');
+  assert.equal(pull.sets[0].kg, 30, 'negative assisted weight -30kg must be preserved as assistKg=30');
+
+  // Formula injection neutralization while keeping all 30 CSV_COLS intact
+  const exported = L.toCSV(db);
+  const lines = exported.trim().split('\r\n');
+  assert.equal(L.CSV_COLS.length, 30);
+  assert.equal(lines[0].replace('\uFEFF', ''), L.CSV_COLS.join(','));
+  assert.ok(exported.includes("'=CMD|"), 'must neutralize leading =CMD formula');
+  assert.ok(exported.includes("'=HYPERLINK("), 'must neutralize leading =HYPERLINK formula');
+  assert.ok(exported.includes("'+1+1"), 'must neutralize leading + formula');
+  assert.ok(exported.includes("'-2+3"), 'must neutralize leading - formula');
+  assert.ok(exported.includes("'@SUM(A1)"), 'must neutralize leading @ formula');
+});
+
+test('DEF-R0-1 & DEF-R0-3 static contract: modal isolation, clean theme labels, cursor-safe select & dock plate strip', () => {
+  const i18nSrc = fs.readFileSync(path.join(__dirname, '..', 'js', 'i18n.js'), 'utf8');
+  assert.ok(!i18nSrc.includes('#0a0c0f'), 'i18n theme labels must not leak raw hex #0a0c0f');
+  const appSrc = fs.readFileSync(path.join(__dirname, '..', 'js', 'app.js'), 'utf8');
+  assert.match(appSrc, /MODAL_PAGE_TYPES/);
+  assert.match(appSrc, /syncModalIsolation/);
+  assert.match(appSrc, /setSelectionRange/);
+  assert.match(appSrc, /visualViewport/);
+  assert.match(appSrc, /dockPlateStrip/);
+  assert.ok(!appSrc.includes('🧮'), 'dock plate trigger must use crisp I.disc SVG, not calculator emoji');
+  const respCss = fs.readFileSync(path.join(__dirname, '..', 'css', 'responsive.css'), 'utf8');
+  assert.match(respCss, /\.page\.page-modal[\s\S]*z-index:\s*80/);
+  assert.match(respCss, /\[inert\]\s*\{[\s\S]*pointer-events:\s*none/);
 });
 
 

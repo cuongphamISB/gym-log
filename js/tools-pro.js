@@ -68,7 +68,18 @@
     const r = round1(n);
     return Number.isInteger(r) ? String(r) : r.toFixed(1);
   }
-  const isDumbbellExercise = name => /\bDB\b|dumbbell|tạ đơn|goblet|lateral|curl|fly|one-arm|one arm|lunge|split squat|hammer/i.test(name || '');
+  function isDumbbellExercise(name, exOrMeta) {
+    const L = getL();
+    if (L && typeof L.isDumbbellName === 'function') return L.isDumbbellName(name, exOrMeta);
+    if (exOrMeta && typeof exOrMeta === 'object') {
+      if (exOrMeta.loadMode === 'per_side_db' || exOrMeta.equipment === 'dumbbell') return true;
+      if (exOrMeta.loadMode && exOrMeta.loadMode !== 'per_side_db') return false;
+      if (exOrMeta.equipment && exOrMeta.equipment !== 'dumbbell') return false;
+    }
+    const s = String(name || '');
+    if (/\b(barbell|machine|cable|smith|pec\s*deck|ez[- ]?bar|band|kettlebell|máy|tạ đòn|cáp|dây)\b/i.test(s)) return false;
+    return /\bDB\b|dumbbell|tạ đơn|goblet/i.test(s);
+  }
 
   // =========================================================================
   // 1. BARBELL & SPINLOCK DUMBBELL PLATE CALCULATOR + IPF COLOR-CODED SVG
@@ -652,14 +663,19 @@
       break;
     }
 
+    const FORBIDDEN_CSV_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
     const delimiter = detectDelimiter(rawLines[headerIdx]);
-    const headers = splitRow(rawLines[headerIdx], delimiter).map(h => h.replace(/^\uFEFF/, '').trim());
+    const rawHeaders = splitRow(rawLines[headerIdx], delimiter).map(h => h.replace(/^\uFEFF/, '').trim());
+    const headers = rawHeaders.filter(h => !FORBIDDEN_CSV_KEYS.has(h));
     const rows = [];
     for (let i = headerIdx + 1; i < rawLines.length; i++) {
       const vals = splitRow(rawLines[i], delimiter);
       if (vals.every(c => c === '')) continue;
-      const obj = {};
-      headers.forEach((h, k) => { obj[h] = vals[k] !== undefined ? vals[k] : ''; });
+      const obj = Object.create(null);
+      rawHeaders.forEach((h, k) => {
+        if (!h || FORBIDDEN_CSV_KEYS.has(h)) return;
+        obj[h] = vals[k] !== undefined ? vals[k] : '';
+      });
       obj.__cells = vals;
       rows.push(obj);
     }
@@ -809,28 +825,40 @@
     return [];
   }
 
-  // Canonical matcher for built-in SEED exercises (only maps when movement + modality match!)
+  // Canonical matcher for built-in SEED & CatalogPro exercises (only maps when movement + modality match!)
   const BUILTIN_MATCHERS = [
+    { id: 'mach-assisted-pullup', re: /^(pull[- ]?up|chin[- ]?up)s?\s*\(assisted\)|^assisted\s+(pull[- ]?up|chin[- ]?up)/i },
+    { id: 'mach-assisted-dip',    re: /^(chest\s+|triceps?\s+)?dips?\s*\(assisted\)|^assisted\s+(chest\s+|triceps?\s+)?dip/i },
+    { id: 'bb-bench-press', re: /^(flat\s+)?(barbell\s+)?bench\s+press\s*\(barbell\)$|^(flat\s+)?barbell\s+bench\s+press$/i, mustNot: /incline|decline|close[- ]?grip|smith|machine|dumbbell/i },
+    { id: 'bb-incline-bench', re: /^incline\s+(barbell\s+)?bench\s+press(\s*\(barbell\))?$/i, mustNot: /dumbbell|smith|machine/i },
+    { id: 'bb-back-squat', re: /^(barbell\s+)?(back\s+)?squat\s*\(barbell\)$|^barbell\s+back\s+squat$/i },
+    { id: 'bb-conventional-deadlift', re: /^(conventional\s+)?deadlift\s*\(barbell\)$|^conventional\s+deadlift$/i, mustNot: /romanian|sumo|stiff|dumbbell/i },
+    { id: 'bb-overhead-press', re: /^(standing\s+)?(overhead|shoulder|military)\s+press\s*\(barbell\)$/i },
+    { id: 'bb-bent-over-row', re: /^bent\s+over\s+row\s*\(barbell\)$|^barbell\s+(bent[- ]over\s+)?row$/i },
+    { id: 'bb-rdl', re: /^romanian\s+deadlift\s*\(barbell\)$|^barbell\s+romanian\s+deadlift$/i },
     { id: 'strength-b-1', re: /^incline\b.*\b(db|dumbbell|bench)?\s*press(\s*\(dumbbell\))?$/i, mustNot: /barbell|smith|machine/i },
-    { id: 'strength-a-0', re: /^(flat\s+)?(bench|floor)\s+press(\s*\((barbell|dumbbell)\))?$/i, mustNot: /incline|decline|machine|smith/i },
-    { id: 'strength-a-1', re: /^(one[- ]arm|single[- ]arm)\s+(db|dumbbell)\s+row|^dumbbell\s+row$/i },
+    { id: 'strength-a-0', re: /^(flat\s+)?(dumbbell|db)?\s*(bench|floor)\s+press(\s*\(dumbbell\))?$/i, mustNot: /barbell|incline|decline|machine|smith/i },
+    { id: 'strength-a-1', re: /^(one[- ]arm|single[- ]arm)\s+(db|dumbbell)\s+row|^dumbbell\s+row$|^bent\s+over\s+one\s+arm\s+row\s*\(dumbbell\)$/i },
     { id: 'x-csrow',      re: /^chest[- ]supported\s+(db|dumbbell)?\s*row/i },
     { id: 'strength-a-2', re: /^goblet\s+squat/i },
-    { id: 'strength-a-3', re: /^lateral\s+raise(\s*\((dumbbell|db|cable)\))?$/i },
+    { id: 'strength-a-3', re: /^lateral\s+raise(\s*\((dumbbell|db)\))?$/i, mustNot: /machine|cable/i },
     { id: 'strength-a-4', re: /^dead\s+bug/i },
     { id: 'strength-b-0', re: /^romanian\s+deadlift\s*\((dumbbell|db)\)|^(db|dumbbell)\s+romanian\s+deadlift/i },
     { id: 'strength-b-2', re: /^reverse\s+lunge/i },
-    { id: 'strength-b-3', re: /^rear\s+delt\s+(reverse\s+)?fly/i },
-    { id: 'strength-b-4', re: /^(biceps?|dumbbell)\s+curl(\s*\(dumbbell\))?$/i },
-    { id: 'x-hammer',     re: /^hammer\s+curl/i },
-    { id: 'x-ohtri',      re: /^overhead\s+(db|dumbbell)?\s*triceps?\s+extension/i },
+    { id: 'strength-b-3', re: /^rear\s+delt\s+(reverse\s+)?fly/i, mustNot: /machine|cable|pec\s*deck/i },
+    { id: 'strength-b-4', re: /^(biceps?|dumbbell)\s+curl(\s*\(dumbbell\))?$/i, mustNot: /barbell|ez|cable|machine|incline|hammer|preacher/i },
+    { id: 'x-hammer',     re: /^hammer\s+curl/i, mustNot: /cable|rope/i },
+    { id: 'x-ohtri',      re: /^overhead\s+(db|dumbbell)?\s*triceps?\s+extension/i, mustNot: /cable|rope/i },
     { id: 'x-pushdown',   re: /^(band\s+)?triceps?\s+(pushdown|pressdown)/i, mustNot: /cable|rope/i },
+    { id: 'cab-rope-pushdown', re: /^(cable\s+)?triceps?\s+(pushdown|pressdown)(\s*\(cable.*\))?$/i, mustNot: /band/i },
+    { id: 'cab-lat-pulldown', re: /^lat\s+pulldown\s*\(cable\)|^cable\s+lat\s+pulldown$/i },
+    { id: 'cab-seated-row', re: /^seated\s+row\s*\(cable\)|^seated\s+cable\s+row$/i },
     { id: 'x-pullup',     re: /^(pull[- ]?ups?|chin[- ]?ups?)(\s*\(bodyweight\))?$/i, mustNot: /assisted|machine/i },
     { id: 'x-dip',        re: /^(chest\s+|triceps?\s+)?dips?(\s*\(bodyweight\))?$/i, mustNot: /assisted|machine|bench/i },
     { id: 'strength-c-0', re: /^push[- ]?ups?(\s*\(bodyweight\))?$/i },
-    { id: 'strength-c-1', re: /^bulgarian\s+split\s+squat|^split\s+squat/i },
+    { id: 'strength-c-1', re: /^bulgarian\s+split\s+squat|^split\s+squat/i, mustNot: /smith|machine/i },
     { id: 'strength-c-2', re: /^(seated\s+)?(db|dumbbell)\s+shoulder\s+press|^shoulder\s+press\s*\(dumbbell\)$/i },
-    { id: 'strength-c-3', re: /^(standing\s+|seated\s+)?calf\s+raise/i },
+    { id: 'strength-c-3', re: /^(standing\s+)?(dumbbell\s+)?calf\s+raise(\s*\(dumbbell\))?$/i, mustNot: /machine|seated/i },
     { id: 'outdoor-4',    re: /^inverted\s+row|^australian\s+pull[- ]?up|^bodyweight\s+row/i },
     { id: 'outdoor-5',    re: /^hanging\s+(knee|leg)\s+raise/i },
     { id: 'cardio-0',     re: /^(running|treadmill|jogging|outdoor\s+run|walking|run[-–]walk)(\s*\(.*\))?$/i },
@@ -838,18 +866,79 @@
   ];
 
   function normExKey(s) {
-    return String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    return String(s || '').trim().toLowerCase().replace(/[-_]+/g, ' ').replace(/\s+/g, ' ');
+  }
+
+  function strongFlipForms(rawName) {
+    const out = new Set();
+    const clean = String(rawName || '').trim();
+    const base = normExKey(clean);
+    out.add(base);
+    // "Bench Press (Barbell)" -> "barbell bench press"
+    const m = clean.match(/^(.+?)\s*\(([^)]+)\)\s*$/);
+    if (m) {
+      const move = normExKey(m[1]);
+      const eq = normExKey(m[2]);
+      out.add(normExKey(`${eq} ${move}`));
+      out.add(normExKey(`${move} ${eq}`));
+    }
+    return out;
+  }
+
+  function inferImportedMeta(cleanName, type, hasWeight) {
+    const n = String(cleanName || '').toLowerCase();
+    const isAss = /\bassist(ed)?\b.*(pull[- ]?up|chin[- ]?up|dip)|^(pull[- ]?up|chin[- ]?up|.*dip)s?\s*\(assisted\)|trợ lực/i.test(n);
+    let equipment = 'other';
+    let loadMode = 'stack';
+    if (isAss && !/\bband\b/.test(n)) {
+      equipment = 'machine';
+      loadMode = 'assisted_counterweight';
+    } else if (type === 'cardio') {
+      equipment = 'cardio';
+      loadMode = 'bodyweight_plus';
+    } else if (/\bbarbell\b|\bez[- ]?bar\b|tạ đòn/i.test(n)) {
+      equipment = 'barbell';
+      loadMode = 'barbell_total';
+    } else if (/\bdumbbell\b|\bdb\b|tạ đơn|goblet/i.test(n)) {
+      equipment = 'dumbbell';
+      loadMode = 'per_side_db';
+    } else if (/\bcable\b|cáp|rope\s+pushdown/i.test(n)) {
+      equipment = 'cable';
+      loadMode = 'stack';
+    } else if (/\bmachine\b|smith|pec\s*deck|leg\s+press|hack\s+squat/i.test(n)) {
+      equipment = 'machine';
+      loadMode = 'stack';
+    } else if (/\bkettlebell\b|\bkb\b/i.test(n)) {
+      equipment = 'kettlebell';
+      loadMode = 'per_side_db';
+    } else if (/\bband\b|resistance/i.test(n)) {
+      equipment = 'band';
+      loadMode = isAss ? 'assisted_band' : 'bodyweight_plus';
+    } else if (type === 'bodyweight' || (!hasWeight && /bodyweight|push[- ]?up|pull[- ]?up|chin[- ]?up|plank|dip/i.test(n))) {
+      equipment = 'bodyweight';
+      loadMode = 'bodyweight_plus';
+    }
+    const barType = /\bez[- ]?bar\b/i.test(n) ? 'ez' : /smith/i.test(n) ? 'smith' : equipment === 'barbell' ? 'olympic' : equipment === 'dumbbell' ? 'spinlock' : null;
+    return { equipment, loadMode, barType, category: type === 'cardio' ? 'cardio' : 'strength' };
   }
 
   function resolveOrCreateExercise(db, rawName, hints = {}) {
     const cleanName = String(rawName || '').trim() || 'Unknown Exercise';
     const key = normExKey(cleanName);
+    const forms = strongFlipForms(cleanName);
 
-    // 1. Exact name match in db.exercises
-    let found = db.exercises.find(e => normExKey(e.name) === key || (hints.exerciseId && e.id === hints.exerciseId));
+    // 1. Exact ID, name, nameEn, or alias match in db.exercises (including Strong/Hevy parenthetical flip forms)
+    let found = db.exercises.find(e => {
+      if (!e) return false;
+      if (hints.exerciseId && e.id === hints.exerciseId) return true;
+      if (forms.has(normExKey(e.name))) return true;
+      if (e.nameEn && forms.has(normExKey(e.nameEn))) return true;
+      if (Array.isArray(e.aliases) && e.aliases.some(a => forms.has(normExKey(a)))) return true;
+      return false;
+    });
     if (found) return { ex: found, created: false };
 
-    // 2. Built-in movement matcher
+    // 2. Built-in movement matcher (equipment-safe)
     for (const m of BUILTIN_MATCHERS) {
       if (m.re.test(cleanName) && (!m.mustNot || !m.mustNot.test(cleanName))) {
         const hit = db.exercises.find(e => e.id === m.id);
@@ -857,10 +946,13 @@
       }
     }
 
-    // 3. Create unseen custom exercise
+    // 3. Create unseen custom exercise with proper biomechanical metadata
     let type = hints.type || 'weight';
+    const isAssCw = /\bassist(ed)?\b.*(pull[- ]?up|chin[- ]?up|dip)|^(pull[- ]?up|chin[- ]?up|.*dip)s?\s*\(assisted\)|trợ lực/i.test(cleanName) && !/\bband\b/i.test(cleanName);
     if (!hints.type) {
-      if (hints.hasDistance || /cardio/i.test(hints.category || '') || /^(running|cycling|swimming|rowing machine|elliptical|walking|stair|hiking)/i.test(cleanName)) {
+      if (isAssCw) {
+        type = 'weight';
+      } else if (hints.hasDistance || /cardio/i.test(hints.category || '') || /^(running|cycling|swimming|rowing machine|elliptical|walking|stair|hiking)/i.test(cleanName)) {
         type = 'cardio';
       } else if (hints.hasSecOnly && !hints.hasWeight && !hints.hasReps) {
         type = 'timed';
@@ -868,12 +960,20 @@
         type = 'bodyweight';
       }
     }
-    const muscles = inferMuscles(cleanName, hints.category);
+    const rawMuscles = inferMuscles(cleanName, hints.category);
+    const muscles = rawMuscles.filter(m => m !== 'Cardio' && m !== 'Mobility' && m !== 'Toàn thân');
+    const meta = inferImportedMeta(cleanName, type, hints.hasWeight);
     const createdEx = {
       id: 'imp-' + simpleHash(key),
       name: cleanName,
+      nameEn: cleanName,
       type,
       muscles,
+      secondaryMuscles: muscles.slice(1),
+      equipment: meta.equipment,
+      loadMode: meta.loadMode,
+      barType: meta.barType,
+      category: meta.category,
       focus: hints.category ? `Nhập từ CSV (${hints.category})` : 'Nhập từ CSV',
       custom: true,
       image: null,
@@ -1045,12 +1145,15 @@
       const { ex, created } = resolveOrCreateExercise(targetDb, exRaw, {
         exerciseId: colExId ? r[colExId] : null,
         category: cat,
-        hasWeight: wVal !== null && wVal > 0,
+        hasWeight: wVal !== null && wVal !== 0,
         hasReps: repsVal !== null && repsVal > 0,
         hasDistance: distVal !== null && distVal > 0,
         hasSecOnly: secVal !== null && secVal > 0,
       });
       if (created) createdExercises.push(ex);
+
+      const isAssCw = ex.loadMode === 'assisted_counterweight' || (wVal !== null && wVal < 0 && /assist|trợ lực/i.test(exRaw));
+      if (isAssCw && ex.loadMode !== 'assisted_counterweight') ex.loadMode = 'assisted_counterweight';
 
       const supersetId = colSuperset && r[colSuperset] !== '' ? String(r[colSuperset]).trim() : null;
       const itemKey = `${ex.id}|${supersetId || ''}`;
@@ -1092,7 +1195,11 @@
         if (rirExplicit !== null) setObj.rir = rirExplicit;
         else if (rpeVal !== null) setObj.rir = round1(Math.max(0, 10 - rpeVal));
       } else {
-        if (wVal !== null && (wVal > 0 || ex.type === 'weight' || ex.type === 'unilateral')) setObj.kg = wVal;
+        if (isAssCw) {
+          if (wVal !== null) setObj.kg = Math.abs(wVal);
+        } else if (wVal !== null && (wVal > 0 || ex.type === 'weight' || ex.type === 'unilateral')) {
+          setObj.kg = wVal;
+        }
         if (repsVal !== null) setObj.reps = repsVal;
         else if (secVal !== null) setObj.reps = secVal;
         if (ex.type === 'unilateral') setObj.repsB = repsBVal !== null ? repsBVal : setObj.reps;
@@ -2111,16 +2218,37 @@
     'Core': 'Core',
   };
 
-  function calcSetE1rm(s, type) {
-    if (!(type === 'weight' || type === 'unilateral')) return null;
-    const kg = num(s.kg);
+  function calcSetE1rm(s, type, bodyKg = null, exOrItem = null) {
+    const L = getL();
+    if (L && typeof L.e1rm === 'function') return L.e1rm(s, type, bodyKg, exOrItem);
+    const isAss = exOrItem && exOrItem.loadMode === 'assisted_counterweight';
     const a = num(s.reps), b = num(s.repsB);
     const reps = type === 'unilateral' && a !== null && b !== null ? Math.min(a, b) : a;
-    if (!kg || !reps || reps < 1 || reps > 15) return null;
+    if (!reps || reps < 1 || reps > 15) return null;
+    let kg = null;
+    if (isAss) {
+      const assist = num(s.kg);
+      if (assist === null || assist < 0 || !(bodyKg > 0)) return null;
+      kg = Math.max(0, round1(bodyKg - assist));
+    } else if (type === 'weight' || type === 'unilateral') {
+      kg = num(s.kg);
+    } else if (type === 'bodyweight') {
+      const added = num(s.kg);
+      if (added !== null && added >= 0 && bodyKg > 0) kg = round1(bodyKg + added);
+    }
+    if (!kg || kg <= 0) return null;
     return round1(reps === 1 ? kg : kg * (1 + reps / 30));
   }
 
-  function calcSetVolume(s, type) {
+  function calcSetVolume(s, type, bodyKg = null, exOrItem = null) {
+    const L = getL();
+    if (L && typeof L.setVolume === 'function') return L.setVolume(s, type, bodyKg, exOrItem);
+    const isAss = exOrItem && exOrItem.loadMode === 'assisted_counterweight';
+    if (isAss) {
+      const assist = num(s.kg);
+      if (assist === null || assist < 0 || !(bodyKg > 0)) return 0;
+      return round1(Math.max(0, bodyKg - assist) * (num(s.reps) || 0));
+    }
     const kg = num(s.kg);
     if (!kg) return 0;
     if (type === 'unilateral') return kg * ((num(s.reps) || 0) + (num(s.repsB) || 0));
@@ -2128,9 +2256,12 @@
     return 0;
   }
 
-  function formatTopSet(s, type, lang) {
+  function formatTopSet(s, type, lang, exOrItem = null) {
     if (!s) return '—';
     const kg = num(s.kg);
+    if (exOrItem && exOrItem.loadMode === 'assisted_counterweight') {
+      return `-${kg ?? 0}kg × ${num(s.reps) || 0}`;
+    }
     if (type === 'cardio') {
       const parts = [];
       if (num(s.min) !== null) parts.push(`${num(s.min)}${lang === 'en' ? ' min' : ' phút'}`);
@@ -2162,9 +2293,11 @@
       const effectiveSets = workSets.length ? workSets : doneSets;
       if (!effectiveSets.length) continue;
 
+      const exObj = exMap[it.exerciseId] || it;
+      const bw = (L && db && typeof L.recentBodyWeight === 'function') ? L.recentBodyWeight(db, w.date || localDate()) : null;
       if (it.type !== 'cardio') {
         hardSets += workSets.length;
-        for (const s of workSets) totalVolumeKg += calcSetVolume(s, it.type);
+        for (const s of workSets) totalVolumeKg += calcSetVolume(s, it.type, bw, exObj);
       }
 
       const ms = (exMap[it.exerciseId] && exMap[it.exerciseId].muscles) || it.muscles || [];
@@ -2179,8 +2312,12 @@
       let itemPrKinds = new Set();
 
       for (const s of effectiveSets) {
-        const e1 = calcSetE1rm(s, it.type);
-        const sc = e1 !== null ? e1 * 1000 : (num(s.kg) || 0) * 100 + (num(s.reps) || num(s.sec) || num(s.min) || 0);
+        const e1 = calcSetE1rm(s, it.type, bw, exObj);
+        const sc = e1 !== null
+          ? e1 * 1000
+          : (exObj && exObj.loadMode === 'assisted_counterweight'
+            ? (1000 - (num(s.kg) || 0)) * 100 + (num(s.reps) || 0)
+            : (num(s.kg) || 0) * 100 + (num(s.reps) || num(s.sec) || num(s.min) || 0));
         if (sc > bestScore) { bestScore = sc; bestSet = s; }
 
         let prs = Array.isArray(s.pr) ? s.pr : [];
@@ -2193,12 +2330,12 @@
         }
       }
 
-      const bestE1rm = calcSetE1rm(bestSet, it.type);
+      const bestE1rm = calcSetE1rm(bestSet, it.type, bw, exObj);
       if (itemPrKinds.size) {
         prBadges.push({
           exercise: it.name,
           kinds: [...itemPrKinds],
-          topSet: formatTopSet(bestSet, it.type, lang),
+          topSet: formatTopSet(bestSet, it.type, lang, exObj),
           e1rm: bestE1rm,
         });
       }
@@ -2207,7 +2344,7 @@
         name: it.name,
         type: it.type,
         setsCount: workSets.length || effectiveSets.length,
-        topSet: formatTopSet(bestSet, it.type, lang),
+        topSet: formatTopSet(bestSet, it.type, lang, exObj),
         e1rm: bestE1rm,
         hasPR: itemPrKinds.size > 0,
         prKinds: [...itemPrKinds],
@@ -2811,6 +2948,8 @@
     muscleTargetProgress,
     renderMuscleTargetsHTML,
     // 6. Viral 1080x1350 Share Card PNG
+    calcSetE1rm,
+    calcSetVolume,
     buildShareCardData,
     buildMuscleMapSVG,
     renderShareCardCanvas,

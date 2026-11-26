@@ -180,7 +180,7 @@
         `<span class="small">${env.isInAppBrowser
           ? `Bạn đang mở trong ${esc(env.inAppName)}. Mở bằng <b>Safari</b> rồi thêm vào Màn hình chính để chạy toàn màn hình, offline 100% và không tự xoá lịch sử.`
           : 'Mở toàn màn hình như app gốc, chạy offline 100%, giữ lịch sử tập bền vững hoàn toàn miễn phí.'}</span></div>` +
-        `<button class="iconbtn" style="width:30px;height:30px;border-radius:9px" data-ig-action="dismiss" aria-label="Ẩn">${ICONS.close}</button>` +
+        `<button class="iconbtn" style="width:44px;height:44px;border-radius:11px" data-ig-action="dismiss" aria-label="Ẩn">${ICONS.close}</button>` +
         `</div>` +
         `<div class="row wrap" style="margin-top:9px;gap:8px">` +
         `<button class="btn sm pri" data-ig-action="open-sheet">Hướng dẫn 2 bước (Safari)</button>` +
@@ -193,7 +193,7 @@
         `<div class="between" style="align-items:flex-start;gap:8px">` +
         `<div><b>Cài Gym Log trên Android</b><br>` +
         `<span class="small">Cài nhanh bản Web ra màn hình chính, hoặc tải <b>APK</b> để đồng bộ giấc ngủ, nhịp tim & đồng hồ qua Health Connect.</span></div>` +
-        `<button class="iconbtn" style="width:30px;height:30px;border-radius:9px" data-ig-action="dismiss" aria-label="Ẩn">${ICONS.close}</button>` +
+        `<button class="iconbtn" style="width:44px;height:44px;border-radius:11px" data-ig-action="dismiss" aria-label="Ẩn">${ICONS.close}</button>` +
         `</div>` +
         `<div class="row wrap" style="margin-top:9px;gap:8px">` +
         `<a class="btn sm pri" href="${esc(env.apkUrl)}" style="text-decoration:none">${ICONS.apk} Tải APK (Health Connect)</a>` +
@@ -263,7 +263,7 @@
     return `<div class="ig-sheet" role="dialog" aria-modal="true" aria-labelledby="ig-title">` +
       `<div class="ig-head"><div><div class="eyebrow">Cài đặt miễn phí · Offline 100%</div>` +
       `<h3 id="ig-title">${mode === 'ios' ? 'Cài Gym Log cho iPhone / iPad' : mode === 'android' ? 'Cài Gym Log cho Android' : 'Cài Gym Log lên thiết bị'}</h3></div>` +
-      `<button class="iconbtn" style="width:36px;height:36px;border-radius:11px" data-ig-action="close-sheet" aria-label="Đóng">${ICONS.close}</button></div>` +
+      `<button class="iconbtn" style="width:44px;height:44px;border-radius:11px" data-ig-action="close-sheet" aria-label="Đóng">${ICONS.close}</button></div>` +
       body +
       `<div class="ig-actions">` +
       `<button class="btn sm" data-ig-action="persist">${ICONS.shield} <span id="ig-persist-lbl">${persistState === true ? 'Đã khoá bộ nhớ ✓' : 'Khoá bộ nhớ bền'}</span></button>` +
@@ -271,10 +271,33 @@
       `</div></div>`;
   }
 
+  let lastSheetOpener = null;
+
+  function setShellIsolated(isolated) {
+    if (typeof document === 'undefined') return;
+    if (typeof window !== 'undefined' && typeof window._syncModalIsolation === 'function') {
+      window._syncModalIsolation();
+      return;
+    }
+    for (const id of ['app', 'nav', 'side-panel', 'page-root', 'rest-root']) {
+      const el = document.getElementById(id);
+      if (!el) continue;
+      if (isolated) {
+        el.setAttribute('aria-hidden', 'true');
+        if ('inert' in el) el.inert = true; else el.setAttribute('inert', '');
+      } else {
+        el.removeAttribute('aria-hidden');
+        if ('inert' in el) el.inert = false;
+        el.removeAttribute('inert');
+      }
+    }
+  }
+
   function openSheet(opts = {}) {
     if (typeof document === 'undefined') return;
     injectStyles();
     closeSheet();
+    lastSheetOpener = document.activeElement;
     const wrap = document.createElement('div');
     wrap.id = 'ig-sheet-backdrop';
     wrap.className = 'ig-backdrop';
@@ -283,12 +306,22 @@
       if (e.target === wrap) closeSheet();
     });
     document.body.appendChild(wrap);
+    setShellIsolated(true);
+    const focusEl = wrap.querySelector('[data-ig-action="close-sheet"], button, a[href]');
+    if (focusEl && typeof focusEl.focus === 'function') focusEl.focus({ preventScroll: true });
   }
 
   function closeSheet() {
     if (typeof document === 'undefined') return;
     const old = document.getElementById('ig-sheet-backdrop');
-    if (old) old.remove();
+    if (old) {
+      old.remove();
+      setShellIsolated(false);
+      if (lastSheetOpener && lastSheetOpener.isConnected && !lastSheetOpener.closest('[inert]') && typeof lastSheetOpener.focus === 'function') {
+        try { lastSheetOpener.focus({ preventScroll: true }); } catch (_) { /* ignore */ }
+      }
+      lastSheetOpener = null;
+    }
   }
 
   async function triggerBackupFallback() {

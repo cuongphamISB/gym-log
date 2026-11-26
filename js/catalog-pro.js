@@ -21,6 +21,8 @@
     barbell_total: { id: 'barbell_total', label: 'Tổng tạ đòn (kg)', labelEn: 'Total Barbell Load' },
     bodyweight_plus: { id: 'bodyweight_plus', label: 'Cơ thể (+kg thêm)', labelEn: 'Bodyweight + Added Load' },
     stack: { id: 'stack', label: 'Tạ máy / Tháp cáp', labelEn: 'Machine / Cable Stack' },
+    assisted_counterweight: { id: 'assisted_counterweight', label: 'Máy đối trọng trợ lực (-kg)', labelEn: 'Assisted Counterweight (-kg)' },
+    assisted_band: { id: 'assisted_band', label: 'Dây band trợ lực', labelEn: 'Band-Assisted' },
   };
 
   const MOVEMENT_PATTERNS = {
@@ -876,7 +878,7 @@
       ['Lắp quá nhiều bánh tạ làm biên độ kéo bị cụt nửa chừng.', 'Nghiêng gập lườn quá đà.'],
       ['Tập từng tay một giúp đường đi khuỷu ôm sát thân tự nhiên hơn kéo hai tay cùng lúc.']),
 
-    ex('mach-assisted-pullup', 'Kéo xà có máy trợ lực', 'Assisted Pull-Up Machine', 'weight', ['Lưng', 'Tay trước'], 'machine', 'stack', 'vertical_pull',
+    ex('mach-assisted-pullup', 'Kéo xà có máy trợ lực', 'Assisted Pull-Up Machine', 'weight', ['Lưng', 'Tay trước'], 'machine', 'assisted_counterweight', 'vertical_pull',
       'Đệm quỳ đối trọng giúp tập chuẩn kỹ thuật kéo xà đủ biên độ ngay cả khi chưa kéo nổi bodyweight.', '3 hiệp × 8–12 reps • nghỉ 90 giây • RIR 1–2.',
       ['x-pullup', 'mach-lat-pulldown', 'outdoor-0', 'bw-chinup'],
       ['Chọn mức tạ trợ lực (lưu ý: tạ trên máy càng nặng thì bài càng nhẹ!), bước lên bục nắm tay xà rộng hơn vai rồi đặt hai gối lên đệm.', 'Treo thẳng người có kiểm soát, mở ngực.'],
@@ -939,7 +941,7 @@
       ['Cho tay cầm đi lên quá cao làm mỏm vai trồi sát cổ gây đau chóp xoay.', 'Xoè rộng khuỷu sang hai bên.'],
       ['Dừng pha âm ngay khi khuỷu đạt ~90 độ để giữ an toàn tuyệt đối cho mặt trước khớp vai.']),
 
-    ex('mach-assisted-dip', 'Xà kép có máy trợ lực', 'Assisted Dip Machine', 'weight', ['Ngực', 'Tay sau', 'Vai'], 'machine', 'stack', 'horizontal_push',
+    ex('mach-assisted-dip', 'Xà kép có máy trợ lực', 'Assisted Dip Machine', 'weight', ['Ngực', 'Tay sau', 'Vai'], 'machine', 'assisted_counterweight', 'horizontal_push',
       'Giúp luyện xà kép đúng biên độ cho ngực dưới và tay sau với mức hỗ trợ giảm dần theo tuần.', '3 hiệp × 8–12 reps • nghỉ 90 giây • RIR 1–2.',
       ['x-dip', 'mach-triceps-dip', 'bb-decline-bench', 'mach-chest-press'],
       ['Chọn mức đối trọng phù hợp, nắm chắc hai thanh xà kép và đặt hai đầu gối lên đệm trợ lực.', 'Đẩy thẳng tay giữ vai hạ thấp, hơi nghiêng thân về trước 15–20 độ để ăn ngực.'],
@@ -2145,6 +2147,303 @@
 
   const VALID_MUSCLES = new Set(['Ngực', 'Lưng', 'Vai', 'Tay trước', 'Tay sau', 'Đùi trước', 'Đùi sau', 'Mông', 'Bắp chân', 'Core']);
 
+  // Official 17 free-exercise-db anatomical muscle keys.
+  const FEDB_MUSCLES = [
+    'abdominals', 'abductors', 'adductors', 'biceps', 'calves', 'chest', 'forearms',
+    'glutes', 'hamstrings', 'lats', 'lower back', 'middle back', 'neck',
+    'quadriceps', 'shoulders', 'traps', 'triceps',
+  ];
+
+  const VI_TO_FEDB = {
+    'Ngực': 'chest',
+    'Lưng': 'lats',
+    'Vai': 'shoulders',
+    'Tay trước': 'biceps',
+    'Tay sau': 'triceps',
+    'Đùi trước': 'quadriceps',
+    'Đùi sau': 'hamstrings',
+    'Mông': 'glutes',
+    'Bắp chân': 'calves',
+    'Core': 'abdominals',
+  };
+
+  // Curated verified free-exercise-db IDs & Strong/Hevy English aliases (verified against free-exercise-db/exercises.json).
+  const FEDB_IDS = {
+    'strength-a-0': 'Dumbbell_Bench_Press',
+    'strength-a-1': 'One-Arm_Dumbbell_Row',
+    'strength-a-2': 'Goblet_Squat',
+    'strength-a-3': 'Side_Lateral_Raise',
+    'strength-a-4': 'Dead_Bug',
+    'strength-b-0': 'Romanian_Deadlift',
+    'strength-b-1': 'Incline_Dumbbell_Press',
+    'strength-b-2': 'Dumbbell_Lunges',
+    'strength-b-3': 'Seated_Bent-Over_Rear_Delt_Raise',
+    'strength-b-4': 'Dumbbell_Bicep_Curl',
+    'strength-c-0': 'Pushups',
+    'strength-c-1': 'Split_Squat_with_Dumbbells',
+    'strength-c-2': 'Dumbbell_Shoulder_Press',
+    'strength-c-3': 'Standing_Dumbbell_Calf_Raise',
+    'outdoor-1': 'Face_Pull',
+    'outdoor-2': 'Straight-Arm_Pulldown',
+    'outdoor-3': 'Pallof_Press',
+    'outdoor-4': 'Inverted_Row',
+    'outdoor-5': 'Hanging_Leg_Raise',
+    'x-hammer': 'Hammer_Curls',
+    'x-pushdown': 'Triceps_Pushdown',
+    'x-pullup': 'Pullups',
+    'x-dip': 'Dips_-_Chest_Version',
+    'bb-bench-press': 'Barbell_Bench_Press_-_Medium_Grip',
+    'bb-incline-bench': 'Barbell_Incline_Bench_Press_-_Medium_Grip',
+    'bb-decline-bench': 'Decline_Barbell_Bench_Press',
+    'bb-close-grip-bench': 'Close-Grip_Barbell_Bench_Press',
+    'bb-bent-over-row': 'Bent_Over_Barbell_Row',
+    'bb-overhead-press': 'Standing_Military_Press',
+    'bb-seated-military-press': 'Seated_Barbell_Military_Press',
+    'bb-shrug': 'Barbell_Shrug',
+    'bb-biceps-curl': 'Barbell_Curl',
+    'bb-ez-curl': 'EZ-Bar_Curl',
+    'bb-ez-preacher-curl': 'Preacher_Curl',
+    'bb-skullcrusher': 'EZ-Bar_Skullcrusher',
+    'bb-back-squat': 'Barbell_Squat',
+    'bb-front-squat': 'Front_Barbell_Squat',
+    'bb-conventional-deadlift': 'Barbell_Deadlift',
+    'bb-sumo-deadlift': 'Sumo_Deadlift',
+    'bb-rdl': 'Romanian_Deadlift',
+    'bb-good-morning': 'Good_Morning',
+    'bb-hip-thrust': 'Barbell_Hip_Thrust',
+    'db-neutral-bench': 'Dumbbell_Bench_Press_with_Neutral_Grip',
+    'db-two-arm-row': 'Bent_Over_Two-Dumbbell_Row',
+    'db-shrug': 'Dumbbell_Shrug',
+    'db-arnold-press': 'Arnold_Dumbbell_Press',
+    'db-front-raise': 'Front_Dumbbell_Raise',
+    'db-incline-curl': 'Incline_Dumbbell_Curl',
+    'db-concentration-curl': 'Concentration_Curls',
+    'db-zottman-curl': 'Zottman_Curl',
+    'db-cross-body-hammer': 'Cross_Body_Hammer_Curl',
+    'mach-chest-press': 'Machine_Bench_Press',
+    'mach-pec-deck': 'Butterfly',
+    'mach-smith-incline': 'Smith_Machine_Incline_Bench_Press',
+    'mach-assisted-pullup': 'Band_Assisted_Pull-Up',
+    'mach-triceps-dip': 'Dip_Machine',
+    'mach-assisted-dip': 'Dip_Machine',
+    'mach-leg-press': 'Leg_Press',
+    'mach-hack-squat': 'Hack_Squat',
+    'mach-smith-squat': 'Smith_Machine_Squat',
+    'mach-leg-extension': 'Leg_Extensions',
+    'mach-seated-leg-curl': 'Seated_Leg_Curl',
+    'mach-lying-leg-curl': 'Lying_Leg_Curls',
+    'mach-standing-calf': 'Standing_Calf_Raises',
+    'mach-seated-calf': 'Seated_Calf_Raise',
+    'cab-chest-press': 'Cable_Chest_Press',
+    'cab-crossover': 'Cable_Crossover',
+    'cab-lat-pulldown': 'Wide-Grip_Lat_Pulldown',
+    'cab-seated-row': 'Seated_Cable_Rows',
+    'cab-face-pull': 'Face_Pull',
+    'cab-rear-delt-crossover': 'Cable_Rear_Delt_Fly',
+    'cab-rope-pushdown': 'Triceps_Pushdown_-_Rope_Attachment',
+    'cab-overhead-rope-ext': 'Cable_Rope_Overhead_Triceps_Extension',
+    'cab-pull-through': 'Pull_Through',
+    'cab-pallof-press': 'Pallof_Press',
+    'bw-incline-pushup': 'Incline_Push-Up',
+    'bw-decline-pushup': 'Decline_Push-Up',
+    'bw-chinup': 'Chin-Up',
+    'bw-muscle-up': 'Muscle_Up',
+    'bw-scapular-pullup': 'Scapular_Pull-Up',
+    'bw-single-glute-bridge': 'Single_Leg_Glute_Bridge',
+    'bw-hanging-leg-raise': 'Hanging_Leg_Raise',
+    'bw-plank': 'Plank',
+    'band-pull-apart': 'Band_Pull_Apart',
+    'band-good-morning': 'Band_Good_Morning',
+    'kb-goblet-squat': 'Goblet_Squat',
+    'kb-windmill': 'Kettlebell_Windmill',
+    'kb-halo': 'Kettlebell_Halo',
+    'crd-elliptical': 'Elliptical_Trainer',
+    'crd-sled-push': 'Sled_Push',
+    'mob-worlds-greatest': 'Worlds_Greatest_Stretch',
+  };
+
+  const ALIAS_MAP = {
+    'bb-bench-press': ['Bench Press (Barbell)', 'Barbell Bench Press', 'Flat Barbell Bench Press'],
+    'bb-incline-bench': ['Incline Bench Press (Barbell)', 'Incline Barbell Bench Press'],
+    'bb-decline-bench': ['Decline Bench Press (Barbell)'],
+    'bb-close-grip-bench': ['Close Grip Bench Press (Barbell)', 'Bench Press - Close Grip (Barbell)'],
+    'bb-bent-over-row': ['Bent Over Row (Barbell)', 'Barbell Row'],
+    'bb-overhead-press': ['Overhead Press (Barbell)', 'Shoulder Press (Barbell)', 'Military Press (Barbell)'],
+    'bb-biceps-curl': ['Bicep Curl (Barbell)', 'Barbell Curl', 'Standing Barbell Biceps Curl'],
+    'bb-ez-curl': ['EZ Bar Biceps Curl', 'Bicep Curl (EZ Bar)', 'EZ-Bar Curl'],
+    'bb-skullcrusher': ['Skullcrusher (Barbell)', 'Skullcrusher (EZ Bar)', 'Lying Triceps Extension (EZ Bar)'],
+    'bb-back-squat': ['Squat (Barbell)', 'Back Squat (Barbell)', 'Barbell Back Squat'],
+    'bb-front-squat': ['Front Squat (Barbell)'],
+    'bb-conventional-deadlift': ['Deadlift (Barbell)', 'Conventional Deadlift'],
+    'bb-sumo-deadlift': ['Sumo Deadlift (Barbell)'],
+    'bb-rdl': ['Romanian Deadlift (Barbell)', 'Barbell Romanian Deadlift'],
+    'bb-hip-thrust': ['Hip Thrust (Barbell)'],
+    'strength-a-0': ['Bench Press (Dumbbell)', 'Dumbbell Bench Press', 'Dumbbell Floor Press', 'Floor Press (Dumbbell)'],
+    'strength-a-1': ['Bent Over One Arm Row (Dumbbell)', 'Dumbbell Row', 'One-Arm Dumbbell Row'],
+    'strength-b-1': ['Incline Bench Press (Dumbbell)', 'Incline Dumbbell Press'],
+    'strength-b-0': ['Romanian Deadlift (Dumbbell)', 'Dumbbell Romanian Deadlift'],
+    'strength-b-4': ['Bicep Curl (Dumbbell)', 'Dumbbell Bicep Curl', 'Dumbbell Curl'],
+    'strength-c-2': ['Shoulder Press (Dumbbell)', 'Overhead Press (Dumbbell)', 'Seated Shoulder Press (Dumbbell)'],
+    'db-incline-curl': ['Incline Curl (Dumbbell)', 'Incline Dumbbell Curl', 'Incline Bicep Curl (Dumbbell)'],
+    'mach-assisted-pullup': ['Pull Up (Assisted)', 'Chin Up (Assisted)', 'Assisted Pull-Up', 'Pull-Up (Assisted)'],
+    'mach-assisted-dip': ['Dip (Assisted)', 'Triceps Dip (Assisted)', 'Chest Dip (Assisted)', 'Assisted Dip'],
+    'mach-leg-press': ['Leg Press', 'Leg Press (Machine)'],
+    'mach-leg-extension': ['Leg Extension (Machine)', 'Leg Extension'],
+    'mach-seated-leg-curl': ['Seated Leg Curl (Machine)', 'Seated Leg Curl'],
+    'mach-lying-leg-curl': ['Lying Leg Curl (Machine)', 'Lying Leg Curl'],
+    'mach-pec-deck': ['Pec Deck (Machine)', 'Butterfly (Pec Deck)', 'Chest Fly (Machine)'],
+    'mach-lateral-raise': ['Lateral Raise (Machine)', 'Machine Lateral Raise'],
+    'cab-lat-pulldown': ['Lat Pulldown (Cable)', 'Wide-Grip Lat Pulldown'],
+    'cab-seated-row': ['Seated Row (Cable)', 'Seated Cable Row'],
+    'cab-rope-pushdown': ['Triceps Pushdown (Cable - Rope)', 'Cable Tricep Pushdown', 'Triceps Pushdown'],
+    'cab-face-pull': ['Face Pull (Cable)', 'Face Pull'],
+    'x-pullup': ['Pull Up', 'Pull-Up', 'Pull Up (Bodyweight)', 'Pull-Up (Weighted)'],
+    'x-dip': ['Chest Dip', 'Triceps Dip', 'Parallel Bar Dip', 'Dip (Bodyweight)'],
+  };
+
+  function deriveBiomechanicalMeta(exObj) {
+    if (!exObj || typeof exObj !== 'object') return exObj;
+    const id = String(exObj.id || '');
+    const nameStr = String((exObj.nameEn || '') + ' ' + (exObj.name || '')).toLowerCase();
+    const pat = exObj.movementPattern || '';
+    const eq = exObj.equipment || '';
+
+    // 1. Strip non-anatomical labels from muscles[] (move modality into category)
+    if (Array.isArray(exObj.muscles)) {
+      const cleaned = exObj.muscles.filter(m => VALID_MUSCLES.has(m));
+      if (cleaned.length !== exObj.muscles.length) exObj.muscles = cleaned;
+    }
+    if (Array.isArray(exObj.secondaryMuscles)) {
+      exObj.secondaryMuscles = exObj.secondaryMuscles.filter(m => VALID_MUSCLES.has(m));
+    }
+
+    // 2. Category (decoupled from physical equipment)
+    if (!exObj.category) {
+      if (eq === 'cardio' || exObj.type === 'cardio' || pat === 'cardio') exObj.category = 'cardio';
+      else if (eq === 'mobility' || pat === 'mobility') exObj.category = /stretch|giãn/i.test(nameStr) ? 'stretching' : 'mobility';
+      else if (/jump|plyo|box jump|burpee|clap push/i.test(nameStr)) exObj.category = 'plyometrics';
+      else exObj.category = 'strength';
+    }
+
+    // 3. Assisted counterweight upgrade (for existing DB entries with stale loadMode:'stack')
+    if (id === 'mach-assisted-pullup' || id === 'mach-assisted-dip') {
+      exObj.loadMode = 'assisted_counterweight';
+    }
+
+    // 4. Mechanic ('compound' | 'isolation' | null)
+    if (exObj.mechanic === undefined) {
+      if (exObj.category === 'cardio' || exObj.category === 'mobility' || exObj.category === 'stretching' || exObj.type === 'info') {
+        exObj.mechanic = null;
+      } else if (['shoulder_isolation', 'elbow_flexion', 'elbow_extension', 'knee_isolation', 'hip_isolation', 'calf', 'core_anti_extension', 'core_anti_rotation'].includes(pat) && !/close-grip|dip|diamond/i.test(nameStr)) {
+        exObj.mechanic = 'isolation';
+      } else {
+        exObj.mechanic = 'compound';
+      }
+    }
+
+    // 5. Force ('push' | 'pull' | 'static' | null)
+    if (exObj.force === undefined) {
+      if (exObj.category === 'cardio' || exObj.category === 'mobility' || exObj.category === 'stretching' || exObj.type === 'info') {
+        exObj.force = null;
+      } else if (exObj.type === 'timed' || pat === 'carry' || /plank|hollow|hold|dead bug|pallof|wall sit|isometric/i.test(nameStr)) {
+        exObj.force = 'static';
+      } else if (['horizontal_pull', 'vertical_pull', 'hinge', 'elbow_flexion'].includes(pat) || /leg curl|nordic|shrug|face pull|rear delt|pull-apart|pullover|pull-through/i.test(nameStr)) {
+        exObj.force = 'pull';
+      } else if (['horizontal_push', 'incline_push', 'vertical_push', 'squat', 'lunge', 'elbow_extension', 'calf', 'knee_isolation', 'hip_isolation'].includes(pat)) {
+        exObj.force = 'push';
+      } else {
+        exObj.force = 'pull';
+      }
+    }
+
+    // 6. Physical equipmentTags[] (wger M2M style; decouples cardio/mobility modality from actual gear)
+    if (!Array.isArray(exObj.equipmentTags) || !exObj.equipmentTags.length) {
+      const tags = [];
+      if (/ez[- ]?bar|skullcrusher|bb-ez-/.test(id + ' ' + nameStr) && eq === 'barbell') tags.push('ez_bar');
+      else if (/smith/.test(id + ' ' + nameStr)) tags.push('smith_machine');
+      else if (exObj.loadMode === 'assisted_counterweight') tags.push('assisted_machine');
+      else if (eq === 'barbell') tags.push('barbell');
+      else if (eq === 'dumbbell') tags.push('dumbbell');
+      else if (eq === 'kettlebell') tags.push('kettlebell');
+      else if (eq === 'cable') tags.push('cable');
+      else if (eq === 'machine') tags.push('machine');
+      else if (eq === 'band') tags.push('band');
+      else if (eq === 'bodyweight') {
+        if (/pull[- ]?up|chin[- ]?up|hanging|muscle[- ]?up|inverted row|australian/i.test(nameStr)) tags.push('pullup_bar');
+        else if (/\bdip/i.test(nameStr) && !/bench/i.test(nameStr)) tags.push('dip_bars');
+        else tags.push('body_only');
+      } else if (eq === 'cardio') {
+        if (/row/i.test(nameStr)) tags.push('rowing_machine');
+        else if (/bike|cycling/i.test(nameStr)) tags.push('stationary_bike');
+        else if (/elliptical/i.test(nameStr)) tags.push('elliptical');
+        else if (/stair/i.test(nameStr)) tags.push('stair_climber');
+        else if (/sled/i.test(nameStr)) tags.push('sled');
+        else if (/rope/i.test(nameStr)) tags.push('jump_rope');
+        else if (/treadmill|incline walk/i.test(nameStr)) tags.push('treadmill');
+        else tags.push('body_only');
+      } else if (eq === 'mobility') {
+        if (/foam|roller/i.test(nameStr)) tags.push('foam_roller');
+        else if (/band/i.test(nameStr)) tags.push('band');
+        else tags.push('body_only');
+      } else {
+        tags.push('body_only');
+      }
+      if (/incline/i.test(nameStr) && (eq === 'dumbbell' || eq === 'barbell')) tags.push('incline_bench');
+      else if (/\bbench\b|seal row|chest[- ]supported|bulgarian|hip thrust|step[- ]up/i.test(nameStr) && eq !== 'machine' && eq !== 'cardio') tags.push('bench');
+      exObj.equipmentTags = [...new Set(tags)];
+    }
+
+    // 7. barType (for Plate Calculator auto-selection: olympic / ez / smith / spinlock)
+    if (exObj.barType === undefined) {
+      if (id === 'bb-ez-curl' || id === 'bb-ez-preacher-curl' || id === 'bb-skullcrusher' || /\bez[- ]?bar\b/i.test(nameStr)) exObj.barType = 'ez';
+      else if (/smith/i.test(id + ' ' + nameStr)) exObj.barType = 'smith';
+      else if (eq === 'dumbbell' || exObj.loadMode === 'per_side_db') exObj.barType = 'spinlock';
+      else if (eq === 'barbell' || exObj.loadMode === 'barbell_total') exObj.barType = 'olympic';
+      else exObj.barType = null;
+    }
+
+    // 8. subMuscles mapped strictly to the 17 free-exercise-db keys
+    if (!exObj.subMuscles) {
+      const mList = Array.isArray(exObj.muscles) ? exObj.muscles : [];
+      const toFedb = (vi, isPrimary) => {
+        if (vi === 'Lưng') {
+          if (/shrug|upper trap/i.test(nameStr)) return 'traps';
+          if (/back extension|good morning|deadlift|rdl|superman|erector|lumbar/i.test(nameStr)) return 'lower back';
+          if (pat === 'horizontal_pull' || /row|face pull|pull-apart|rear delt/i.test(nameStr)) return isPrimary ? 'middle back' : 'lats';
+          return 'lats';
+        }
+        if (vi === 'Đùi trước' && /adduction|adductor|copenhagen/i.test(nameStr)) return 'adductors';
+        if (vi === 'Mông' && /abduction|abductor|lateral walk|clamshell/i.test(nameStr)) return 'abductors';
+        if (vi === 'Tay trước' && /wrist|forearm|farmer|carry|reverse curl|zottman|hammer/i.test(nameStr)) return isPrimary && /wrist|forearm|farmer|carry/i.test(nameStr) ? 'forearms' : 'biceps';
+        if (/neck|chin tuck/i.test(nameStr) && isPrimary) return 'neck';
+        return VI_TO_FEDB[vi] || null;
+      };
+      const pri = [];
+      const sec = [];
+      if (mList.length) {
+        const pKey = toFedb(mList[0], true);
+        if (pKey && FEDB_MUSCLES.includes(pKey)) pri.push(pKey);
+        for (let k = 1; k < mList.length; k++) {
+          const sKey = toFedb(mList[k], false);
+          if (sKey && FEDB_MUSCLES.includes(sKey) && !pri.includes(sKey) && !sec.includes(sKey)) sec.push(sKey);
+        }
+        if (mList[0] === 'Lưng' && pri[0] === 'middle back' && !sec.includes('lats')) sec.push('lats');
+        if (/farmer|carry|deadlift|row|pull[- ]?up|chin[- ]?up|hammer|zottman/i.test(nameStr) && !pri.includes('forearms') && !sec.includes('forearms')) sec.push('forearms');
+      }
+      exObj.subMuscles = { primary: pri, secondary: sec };
+    }
+
+    // 9. Aliases & externalIds: { fedb }
+    if (!Array.isArray(exObj.aliases)) {
+      exObj.aliases = ALIAS_MAP[id] ? ALIAS_MAP[id].slice() : [];
+    }
+    if (!exObj.externalIds) {
+      exObj.externalIds = { fedb: FEDB_IDS[id] || null };
+    }
+
+    return exObj;
+  }
+
   function cloneExercise(e) {
     const copy = {
       id: e.id,
@@ -2168,7 +2467,7 @@
       ),
       image: e.image !== undefined ? e.image : null,
     };
-    return copy;
+    return deriveBiomechanicalMeta(copy);
   }
 
   // Enrich an existing SEED / DB exercise in place without touching IDs or user customizations.
@@ -2190,7 +2489,7 @@
         Object.defineProperty(target.guide, 'An toàn', { value: target.guide['An toàn / khi nào dừng'], enumerable: false, configurable: true });
       }
     }
-    return target;
+    return deriveBiomechanicalMeta(target);
   }
 
   // Install Pro metadata onto existing SEED.exercises and append all 208 curated exercises idempotently.
@@ -2324,17 +2623,18 @@
       if (muscle && !(e.muscles || []).includes(muscle)) return false;
       if (pattern && m.movementPattern !== pattern) return false;
       if (!tokens.length) return true;
-      const hay = foldVi([e.name, e.nameEn, (e.muscles || []).join(' '), m.equipment, m.movementPattern, e.focus].join(' '));
+      const hay = foldVi([e.name, e.nameEn, (e.aliases || []).join(' '), (e.muscles || []).join(' '), m.equipment, (e.equipmentTags || []).join(' '), m.movementPattern, e.category, e.focus].join(' '));
       return tokens.every(t => hay.includes(t));
     });
   }
 
   const api = {
-    VERSION: '1.0.0',
+    VERSION: '1.1.0',
     EQUIPMENT,
     EQUIPMENT_PRESETS,
     LOAD_MODES,
     MOVEMENT_PATTERNS,
+    FEDB_MUSCLES,
     SEED_META,
     EXERCISES,
     install,

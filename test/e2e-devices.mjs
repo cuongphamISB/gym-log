@@ -127,10 +127,12 @@ function readPngBufferDimensions(buf) {
 
 const DEVICES = [
   { id: 'iphone-se', name: 'iPhone SE', width: 320, height: 568, dpr: 2, isMobile: true, hasTouch: true },
+  { id: 'compact-mobile-360', name: 'Compact Mobile 360', width: 360, height: 800, dpr: 2, isMobile: true, hasTouch: true },
   { id: 'iphone-15-pro', name: 'iPhone 15 Pro', width: 390, height: 844, dpr: 3, isMobile: true, hasTouch: true },
   { id: 'xiaomi-14-ultra', name: 'Xiaomi 14 Ultra / Pixel', width: 412, height: 915, dpr: 3, isMobile: true, hasTouch: true },
   { id: 'galaxy-z-fold-ipad-mini', name: 'Galaxy Z Fold / iPad Mini', width: 768, height: 1024, dpr: 2, isMobile: true, hasTouch: true },
   { id: 'landscape-gym-stand-hud', name: 'Landscape Gym Stand HUD', width: 844, height: 390, dpr: 2, isMobile: true, hasTouch: true },
+  { id: 'desktop-1280', name: 'Desktop 1280', width: 1280, height: 800, dpr: 1, isMobile: false, hasTouch: false },
   { id: 'desktop-3-pane', name: 'Desktop 3-Pane', width: 1440, height: 900, dpr: 1, isMobile: false, hasTouch: false },
 ];
 
@@ -263,10 +265,36 @@ async function runDeviceSuite(browser, baseUrl, dev) {
   };
 
   try {
-    // 1. Fresh Boot -> Onboarding Gate
+    // 1. Fresh Boot -> Onboarding Gate + DEF-R0-1 Modal Isolation & Viewport Checks
     await page.goto(baseUrl + '/', { waitUntil: 'networkidle' });
     await page.waitForSelector('[data-act="onbPick"]', { timeout: 5000 });
     await checkOv('01-onboarding-initial');
+
+    const modalCheck = await page.evaluate(() => {
+      const app = document.getElementById('app');
+      const nav = document.getElementById('nav');
+      const sp = document.getElementById('side-panel');
+      const dlg = document.querySelector('#page-root > .page.page-modal');
+      const min60 = document.querySelector('[data-act="onbPick"][data-field="minutes"][data-val="60"]');
+      const r60 = min60 ? min60.getBoundingClientRect() : null;
+      const smallBtns = [...document.querySelectorAll('#page-root button')].filter(b => {
+        const st = getComputedStyle(b);
+        if (st.display === 'none' || st.visibility === 'hidden') return false;
+        const r = b.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 && (r.width < 42 || r.height < 42);
+      }).map(b => ({ txt: b.textContent.trim().slice(0, 24), w: Math.round(b.getBoundingClientRect().width), h: Math.round(b.getBoundingClientRect().height) }));
+      return {
+        appHidden: app?.getAttribute('aria-hidden') === 'true' && !!app?.inert,
+        navHidden: nav?.getAttribute('aria-hidden') === 'true' && !!nav?.inert,
+        spHidden: sp?.getAttribute('aria-hidden') === 'true' && !!sp?.inert,
+        dlgRole: dlg?.getAttribute('role') === 'dialog' && dlg?.getAttribute('aria-modal') === 'true',
+        min60InView: !!(r60 && r60.left >= 0 && r60.right <= window.innerWidth + 1),
+        smallBtns,
+      };
+    });
+    recordAssert('modal_isolation_inert_aria', modalCheck.appHidden && modalCheck.navHidden && modalCheck.spHidden && modalCheck.dlgRole, JSON.stringify(modalCheck));
+    recordAssert('onboarding_60min_visible', modalCheck.min60InView, JSON.stringify(modalCheck));
+    recordAssert('onboarding_touch_targets_ge_42px', modalCheck.smallBtns.length === 0, JSON.stringify(modalCheck.smallBtns));
 
     // Interact with 20s Onboarding Recommender
     await page.click('[data-act="onbPick"][data-field="goal"][data-val="muscle"]');
@@ -307,6 +335,14 @@ async function runDeviceSuite(browser, baseUrl, dev) {
     }
     if (dev.width >= 1180) {
       recordAssert('desktop_3pane_side_inspector', chromeMetrics.sideDisplay !== 'none' && chromeMetrics.sideWidth >= 300, `sideWidth=${chromeMetrics.sideWidth}`);
+      const chip180Check = await page.evaluate(() => {
+        const btn = document.querySelector('#side-panel [data-act="quickRest"][data-sec="180"]');
+        const card = btn ? btn.closest('.card') : null;
+        if (!btn || !card) return { ok: false };
+        const br = btn.getBoundingClientRect(), cr = card.getBoundingClientRect();
+        return { ok: br.right <= cr.right + 1, btnRight: Math.round(br.right), cardRight: Math.round(cr.right) };
+      });
+      recordAssert('side_panel_180s_not_clipped', chip180Check.ok, JSON.stringify(chip180Check));
     }
 
     // 2. Library -> 10 Universal Programs + Switcher
@@ -463,10 +499,12 @@ async function runDeviceSuite(browser, baseUrl, dev) {
     recordAssert('warmup_sets_generated', warmRowsCount >= 2, `warmRows=${warmRowsCount}`);
     await checkOv('19-workout-with-warmups');
 
-    // Tick through the warm-up sets via One-Tap Dock so we reach working Set 1
+    // Tick through the warm-up sets via One-Tap Dock (respecting 450ms click-storm lock between deliberate sets)
     for (let wIdx = 0; wIdx < warmRowsCount; wIdx++) {
+      if (wIdx > 0) await page.waitForTimeout(480);
       await page.click('[data-act="dockTick"]');
     }
+    await page.waitForTimeout(480);
     // Dismiss any rest timer started by warm-ups so we can cleanly test A1 -> A2 intra-superset transition
     const skipBeforeSs = page.locator('[data-act="restStop"]');
     if (await skipBeforeSs.count()) await skipBeforeSs.first().click();
@@ -507,6 +545,7 @@ async function runDeviceSuite(browser, baseUrl, dev) {
         await a2KgInput.dispatchEvent('input');
       }
     }
+    await page.waitForTimeout(480);
     await page.click('[data-act="dockTick"]');
     const afterA2 = await page.evaluate(() => ({
       dockHead: document.querySelector('.dock-head')?.textContent || '',
@@ -515,6 +554,52 @@ async function runDeviceSuite(browser, baseUrl, dev) {
     }));
     recordAssert('superset_starts_full_rest_after_a2', /A1/.test(afterA2.dockHead) && afterA2.hasRestRow, JSON.stringify(afterA2));
     await checkOv('21-workout-dock-with-rest');
+
+    // 5d-2. DEF-R0-3 Ergonomic Checks on 360x800: inline plate strip, cursor-safe overwrite, table->dock sync, click-storm lock
+    if (dev.id === 'compact-mobile-360') {
+      await page.waitForTimeout(480);
+      const dockErg = await page.evaluate(() => {
+        const stepBtns = [...document.querySelectorAll('.dstep > button')];
+        const plateStrip = document.querySelector('#dockPlateStrip');
+        const minW = Math.min(...stepBtns.map(b => b.getBoundingClientRect().width));
+        const minH = Math.min(...stepBtns.map(b => b.getBoundingClientRect().height));
+        const pr = plateStrip ? plateStrip.getBoundingClientRect() : null;
+        return {
+          minW: Math.round(minW * 10) / 10,
+          minH: Math.round(minH * 10) / 10,
+          hasPlateStrip: !!(pr && pr.height > 0 && pr.bottom <= window.innerHeight + 1),
+          plateText: plateStrip?.textContent?.trim() || '',
+        };
+      });
+      recordAssert('dock_360_steppers_ge_38x54', dockErg.minW >= 38 && dockErg.minH >= 54, JSON.stringify(dockErg));
+      recordAssert('dock_360_inline_plate_strip', dockErg.hasPlateStrip && dockErg.plateText.length > 4, JSON.stringify(dockErg));
+
+      // Cursor-safe select-all: click prefilled weight input and type '85' -> must become '85' (not '8530' or '3085')
+      const curKgInp = page.locator('.sets tr.cur input[data-f="kg"]').first();
+      await curKgInp.scrollIntoViewIfNeeded();
+      await curKgInp.click();
+      await page.keyboard.type('85');
+      const afterType = await curKgInp.inputValue();
+      recordAssert('cursor_safe_overwrite_85', afterType === '85', `value=${afterType}`);
+
+      // Bidirectional sync: typing '72.5' into tr.cur .sets input syncs ui.dock so dockTick commits '72.5'
+      await curKgInp.fill('72.5');
+      await curKgInp.dispatchEvent('input');
+      const dockSyncedKg = await page.locator('[data-dock="kg"]').inputValue();
+      recordAssert('table_to_dock_sync_72_5', dockSyncedKg === '72.5', `dockKg=${dockSyncedKg}`);
+
+      // 3 rapid clicks on dockTick within 150ms -> ONLY 1 set transitions to done:true!
+      const doneBefore = await page.locator('.sets tr.done').count();
+      await page.click('[data-act="dockTick"]');
+      await page.waitForTimeout(40);
+      await page.click('[data-act="dockTick"]');
+      await page.waitForTimeout(40);
+      await page.click('[data-act="dockTick"]');
+      const doneAfter = await page.locator('.sets tr.done').count();
+      recordAssert('click_storm_lock_only_1_set_done', doneAfter - doneBefore === 1, `before=${doneBefore}, after=${doneAfter}`);
+      const hasCommitted725 = await page.evaluate(() => [...document.querySelectorAll('.sets tr.done input[data-f="kg"]')].some(el => el.value === '72.5'));
+      recordAssert('dock_tick_committed_table_value_72_5', hasCommitted725, `has725=${hasCommitted725}`);
+    }
 
     // 5e. Gym Stand Landscape HUD mode check (especially critical on 844x390!)
     await page.click('[data-act="toggleHud"]');
