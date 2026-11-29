@@ -629,6 +629,9 @@
     renderSVG,
     exerciseThumbSVG,
     exerciseThumbDataURI,
+    inferThumbSpec,
+    normMuscle,
+    normMuscleList,
   };
 
   root.BodyMap = api;
