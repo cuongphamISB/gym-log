@@ -181,6 +181,38 @@ select.inp{appearance:none;background-image:linear-gradient(45deg,transparent 50
 .mbar .track{position:relative;height:10px;border-radius:6px;background:var(--s3);overflow:hidden}
 .mbar .fill{position:absolute;inset:0 auto 0 0;background:var(--acc);border-radius:6px}
 .mbar .avg{position:absolute;top:-2px;bottom:-2px;width:2px;background:var(--tx);opacity:.6}
+
+/* weekly sets vs targets + priority focus bars */
+.mt-prio-grid{display:grid;grid-template-columns:1fr;gap:8px;margin-bottom:10px}
+@media (min-width:520px){.mt-prio-grid{grid-template-columns:1fr 1fr}}
+.mt-prio-card{background:var(--s2);border:1px solid var(--acc-border,rgba(212,255,58,.38));border-radius:13px;padding:10px 12px}
+.mt-prio-title{display:inline-flex;align-items:center;gap:5px;font-size:13.5px}
+.mt-star{color:var(--acc);font-weight:900;margin-right:3px}
+.mt-track{position:relative;height:10px;border-radius:6px;background:var(--s3);overflow:hidden}
+.mt-band{position:absolute;top:0;bottom:0;background:rgba(212,255,58,.14)}
+.mt-fill{position:absolute;inset:0 auto 0 0;border-radius:6px;transition:width .2s ease}
+.mt-tick{position:absolute;top:0;bottom:0;width:1.5px;background:var(--tx);opacity:.45}
+.mt-tick-max{opacity:.25}
+.mt-legend{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 6px}
+.mt-legend span{display:inline-flex;align-items:center;gap:5px}
+.mt-legend i{display:inline-block;width:8px;height:8px;border-radius:50%}
+.muscle-bands .mbar.mt-row{grid-template-columns:94px minmax(64px,1fr) 92px;gap:8px;margin:5px 0;padding:4px 6px;border-radius:9px}
+.muscle-bands .mbar.mt-row-prio{background:var(--acc-soft);border:1px solid rgba(212,255,58,.22)}
+.mt-name{font-weight:600}
+.mt-row-prio .mt-name{font-weight:700}
+.mt-val{text-align:right;white-space:nowrap}
+.mt-tag{display:inline-block;min-width:24px;text-align:center;padding:1px 4px;border-radius:6px;font-size:10.5px;font-weight:800;margin-left:2px}
+.mt-tag.ok{background:var(--ok-soft);color:var(--ok)}
+.mt-tag.below{background:var(--pr-soft);color:var(--pr)}
+.mt-tag.above{background:rgba(124,184,255,.16);color:var(--info)}
+.badge.mt-above{background:rgba(124,184,255,.16);color:var(--info)}
+
+/* readiness v2 breakdown */
+.rd-grid{gap:8px}
+.rd-cell{background:var(--s2);border:1px solid var(--line);border-radius:11px;padding:7px 9px;min-width:0}
+.rd-cell b{display:block;font-size:15px;line-height:1.25;margin-top:1px}
+.rd-conf{background:var(--pr-soft);color:var(--pr)}
+.rd-fallback{margin-top:8px;padding:6px 9px;border-radius:9px;background:var(--s2);border:1px dashed var(--line)}
 .chart{width:100%;height:auto;display:block}
 .chart text{fill:var(--mut);font-size:10px;font-family:inherit}
 .seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;background:var(--s1);border:1px solid var(--line);border-radius:13px;padding:3px;margin-bottom:12px}

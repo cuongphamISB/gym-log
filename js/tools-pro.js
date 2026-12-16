@@ -1620,31 +1620,136 @@
     return v;
   }
 
+  // Graceful fallback: derive overnight HR from hourly HR map (00:00-05:59) or estimated restHr when optical sleep/RHR is missing
+  function overnightHourlyHr(dObj) {
+    if (!dObj) return null;
+    if (dObj.hrH && typeof dObj.hrH === 'object') {
+      const vals = [];
+      for (const hr of [0, 1, 2, 3, 4, 5]) {
+        const slot = dObj.hrH[hr] || dObj.hrH[String(hr)];
+        if (Array.isArray(slot)) {
+          const v = num(slot[2]) ?? num(slot[0]);
+          if (v !== null && v >= 30 && v <= 140) vals.push(v);
+        }
+      }
+      if (vals.length >= 2) return round1(median(vals));
+    }
+    if (dObj.restHrEst && num(dObj.restHr) !== null && num(dObj.restHr) > 0) {
+      return num(dObj.restHr);
+    }
+    return null;
+  }
+
+  // Extract sleep stage architecture from Mi Fitness cloud or Health Connect sleep record
+  function sleepStageMetrics(sleepObj) {
+    if (!sleepObj || typeof sleepObj !== 'object') return null;
+    let deepMin = Math.max(0, num(sleepObj.deepMin) || 0);
+    let remMin = Math.max(0, num(sleepObj.remMin) || 0);
+    let lightMin = Math.max(0, num(sleepObj.lightMin) || 0);
+    let awakeMin = Math.max(0, num(sleepObj.awakeMin) || 0);
+
+    // Fallback to hypnogram segments if summary stage counters are empty
+    if (deepMin === 0 && remMin === 0 && Array.isArray(sleepObj.seg) && sleepObj.seg.length) {
+      for (const sg of sleepObj.seg) {
+        if (!Array.isArray(sg) || sg.length < 3) continue;
+        const dur = Math.max(0, (num(sg[1]) || 0) - (num(sg[0]) || 0));
+        if (!dur) continue;
+        if (sg[2] === 'd') deepMin += dur;
+        else if (sg[2] === 'r') remMin += dur;
+        else if (sg[2] === 'l') lightMin += dur;
+        else if (sg[2] === 'a') awakeMin += dur;
+      }
+    }
+
+    if (deepMin <= 0 && remMin <= 0) return null;
+    const hMin = num(sleepObj.h) > 0 ? Math.round(num(sleepObj.h) * 60) : 0;
+    const stageSum = deepMin + remMin + lightMin;
+    const asleepMin = stageSum > 0 ? stageSum : hMin;
+    if (!(asleepMin > 0)) return null;
+
+    const restorativeMin = Math.round(deepMin + remMin);
+    const restorativePct = round1((restorativeMin / asleepMin) * 100);
+    const deepPct = round1((deepMin / asleepMin) * 100);
+    const remPct = round1((remMin / asleepMin) * 100);
+    const inBedMin = num(sleepObj.inBedH) > 0 ? Math.round(num(sleepObj.inBedH) * 60) : (asleepMin + awakeMin);
+    const efficiencyPct = inBedMin > 0 ? clamp(round1((asleepMin / inBedMin) * 100), 0, 100) : null;
+
+    return {
+      deepMin: Math.round(deepMin),
+      remMin: Math.round(remMin),
+      lightMin: Math.round(lightMin),
+      awakeMin: Math.round(awakeMin),
+      asleepMin: Math.round(asleepMin),
+      restorativeMin,
+      restorativePct,
+      deepPct,
+      remPct,
+      efficiencyPct,
+    };
+  }
+
   /**
-   * Readiness v2 (exact 0249cd92 spec, strictly NO stress metric):
+   * Readiness v2 (strictly NO stress metric):
    * - 3-day sleep debt + sleep duration/score
-   * - 28-day robust MAD z-score on night HR (`sleep.avgHr`) or same-source resting HR
+   * - 28-day robust MAD z-score on night HR (`sleep.avgHr`), same-source resting HR, or overnight hourly HR fallback
+   * - Sleep-stage trend (Deep + REM restorative share, 7-day rolling vs 28-day baseline + MAD z-score + sleep efficiency)
    * - Breathing rate & SpO2 delta / MAD z-score (`z >= 2` -> gentle recovery / illness warning)
-   * - Remaining watch recovery hours (if any)
+   * - Remaining watch recovery hours (if any) + graceful sparse-data fallback & confidence telemetry
    */
-  function computeReadinessV2(db, date = localDate()) {
+  function computeReadinessV2(db, date = localDate(), options = {}) {
+    const opts = options || {};
     const H = (db && db.health) || {};
     const days = H.days || {};
     const d = days[date] || {};
     const yest = days[addDays(date, -1)] || {};
 
-    const sleepH = d.sleep && num(d.sleep.h) !== null ? num(d.sleep.h) : null;
+    let sleepH = d.sleep && num(d.sleep.h) !== null ? num(d.sleep.h) : null;
+    let usedManualSleep = false;
+    if (sleepH === null) {
+      const optManual = num(opts.manualSleepH);
+      if (optManual !== null && optManual > 0) {
+        sleepH = round1(optManual);
+        usedManualSleep = true;
+      } else if (db && Array.isArray(db.workouts)) {
+        const wToday = db.workouts.find(w => w && w.date === date && num(w.sleepH) !== null && num(w.sleepH) > 0);
+        if (wToday) {
+          sleepH = round1(num(wToday.sleepH));
+          usedManualSleep = true;
+        }
+      }
+    }
+
     const sleepScore = d.sleep && num(d.sleep.score) !== null ? num(d.sleep.score) : null;
     const nightHr = d.sleep && num(d.sleep.avgHr) !== null ? num(d.sleep.avgHr) : (d.sleep && num(d.sleep.minHr) !== null ? num(d.sleep.minHr) : null);
     const todayRestHr = cleanRestHr(d, null);
     const yestRestHr = cleanRestHr(yest, null);
+    const overnightEst = overnightHourlyHr(d);
     const breath = d.sleep && num(d.sleep.breath) !== null ? num(d.sleep.breath) : null;
     const spo2 = spo2OfDay(d);
     const hrv = num(d.hrv);
 
-    // If today has zero recovery signals at all, return null so UI can prompt sync/manual pick
-    if (sleepH === null && nightHr === null && todayRestHr === null && hrv === null && spo2 === null && breath === null) {
-      return null;
+    const hasDirectToday = sleepH !== null || nightHr !== null || todayRestHr !== null || overnightEst !== null || hrv !== null || spo2 !== null || breath !== null;
+
+    // Graceful recent-3d fallback only when explicitly requested; otherwise return null on empty day so UI prompts sync/manual pick
+    let usedRecentFallback = false;
+    let fallbackSleepH = null;
+    let fallbackHrVal = null;
+    if (!hasDirectToday) {
+      if (opts.allowRecentFallback) {
+        const recDays = [1, 2, 3].map(k => days[addDays(date, -k)] || {});
+        const recSleep = recDays.map(x => x.sleep && num(x.sleep.h)).filter(v => v !== null && v > 0);
+        const recHr = recDays.map(x => (x.sleep && num(x.sleep.avgHr)) ?? cleanRestHr(x, null) ?? overnightHourlyHr(x)).filter(v => v !== null && v > 0);
+        if (recSleep.length || recHr.length) {
+          usedRecentFallback = true;
+          fallbackSleepH = recSleep.length ? round1(median(recSleep)) : null;
+          fallbackHrVal = recHr.length ? round1(median(recHr)) : null;
+          sleepH = fallbackSleepH;
+        } else {
+          return null;
+        }
+      } else {
+        return null;
+      }
     }
 
     const prev28 = [...Array(28)].map((_, i) => days[addDays(date, -i - 1)] || {});
@@ -1652,13 +1757,16 @@
 
     // 1. 3-day sleep debt (date, date-1, date-2)
     const sleep3 = [date, addDays(date, -1), addDays(date, -2)]
-      .map(dt => (days[dt] && days[dt].sleep ? num(days[dt].sleep.h) : null))
+      .map((dt, idx) => {
+        if (idx === 0 && sleepH !== null) return sleepH;
+        return days[dt] && days[dt].sleep ? num(days[dt].sleep.h) : null;
+      })
       .filter(v => v !== null);
     const sleepDebt3d = sleep3.length
       ? round1(Math.max(0, sleep3.reduce((acc, h) => acc + (targetSleepH - h), 0)))
       : null;
 
-    // 2. 28-day robust MAD z-score on Night HR (preferred) or Resting HR (same source; Mi uses yesterday if today's is missing)
+    // 2. 28-day robust MAD z-score on Night HR (preferred), Resting HR (same source), yesterday RHR, or overnight hourly HR fallback
     let hrValue = null, hrSource = null, hrBaselineArr = [];
     if (nightHr !== null) {
       hrValue = nightHr;
@@ -1675,10 +1783,82 @@
       hrSource = 'rest_hr_prev';
       const src = yest.restSrc || null;
       hrBaselineArr = [...Array(28)].map((_, i) => cleanRestHr(days[addDays(date, -i - 2)] || {}, src)).filter(v => v !== null);
+    } else if (overnightEst !== null) {
+      hrValue = overnightEst;
+      hrSource = 'night_hr_est';
+      hrBaselineArr = prev28.map(overnightHourlyHr).filter(v => v !== null);
+    } else if (fallbackHrVal !== null) {
+      hrValue = fallbackHrVal;
+      hrSource = 'recent_hr_fallback';
+      hrBaselineArr = prev28.map(x => (x.sleep && num(x.sleep.avgHr)) ?? cleanRestHr(x, null) ?? overnightHourlyHr(x)).filter(v => v !== null);
     }
-    const hrBaseline = hrBaselineArr.length >= 3 ? round1(median(hrBaselineArr)) : null;
+    const hrBaselineDays = hrBaselineArr.length;
+    const hrBaseline = hrBaselineDays >= 1 ? round1(median(hrBaselineArr)) : null;
     const hrDelta = hrValue !== null && hrBaseline !== null ? round1(hrValue - hrBaseline) : null;
-    const hrZ = robustZ(hrValue, hrBaselineArr, 1.2);
+    const hrZ = hrBaselineDays >= 3 ? robustZ(hrValue, hrBaselineArr, 1.2) : null;
+    const usedEstimatedHr = hrSource === 'night_hr_est' || hrSource === 'recent_hr_fallback';
+    const usedPrevDayHr = hrSource === 'rest_hr_prev';
+
+    // 2B. Sleep-Stage Trend (Deep + REM restorative share, 7-day rolling vs 28-day baseline + MAD z-score)
+    const todayStages = sleepStageMetrics(d.sleep);
+    const recent7Stages = [...Array(7)]
+      .map((_, i) => sleepStageMetrics(days[addDays(date, -i)] && days[addDays(date, -i)].sleep))
+      .filter(Boolean);
+    const base28Stages = prev28.map(x => sleepStageMetrics(x.sleep)).filter(Boolean);
+    const stageBaselineDays = base28Stages.length;
+    const trend7dPct = recent7Stages.length
+      ? round1(recent7Stages.reduce((a, x) => a + x.restorativePct, 0) / recent7Stages.length)
+      : null;
+    const stageBaselinePct = stageBaselineDays >= 1
+      ? round1(median(base28Stages.map(x => x.restorativePct)))
+      : null;
+    const stageZ = (todayStages && stageBaselineDays >= 3)
+      ? robustZ(todayStages.restorativePct, base28Stages.map(x => x.restorativePct), 4.0)
+      : null;
+    const stageDeltaPct = todayStages && stageBaselinePct !== null
+      ? round1(todayStages.restorativePct - stageBaselinePct)
+      : (trend7dPct !== null && stageBaselinePct !== null && stageBaselineDays >= 3 ? round1(trend7dPct - stageBaselinePct) : null);
+
+    let stageStatus = 'unavailable';
+    if (todayStages || recent7Stages.length) {
+      const lowAbs = todayStages && (
+        todayStages.restorativePct < 25 ||
+        (sleepH !== null && sleepH >= 5 && todayStages.deepMin < 40 && todayStages.remMin < 50)
+      );
+      const dropVsBase = (stageZ !== null && stageZ <= -1.0) || (stageBaselineDays >= 3 && stageDeltaPct !== null && stageDeltaPct <= -5);
+      const gainVsBase = (stageZ !== null && stageZ >= 0.8) || (stageBaselineDays >= 3 && stageDeltaPct !== null && stageDeltaPct >= 4);
+      const strongAbs = todayStages && todayStages.restorativePct >= 44 && todayStages.deepMin >= 70 && (stageDeltaPct === null || stageDeltaPct >= 0);
+      if (lowAbs || dropVsBase) stageStatus = 'declining';
+      else if (gainVsBase || strongAbs) stageStatus = 'improving';
+      else stageStatus = 'stable';
+    }
+    const STAGE_LABELS = {
+      improving:   { vi: 'Sâu+REM tăng tốt',        en: 'Deep+REM improving' },
+      stable:      { vi: 'Giai đoạn ổn định',       en: 'Stages steady' },
+      declining:   { vi: 'Sâu+REM suy giảm',        en: 'Deep+REM declining' },
+      unavailable: { vi: 'Chưa có dữ liệu giai đoạn', en: 'No stage data' },
+    };
+    const sleepStageTrend = {
+      available: Boolean(todayStages || recent7Stages.length),
+      hasToday: Boolean(todayStages),
+      status: stageStatus,
+      deepMin: todayStages ? todayStages.deepMin : null,
+      remMin: todayStages ? todayStages.remMin : null,
+      lightMin: todayStages ? todayStages.lightMin : null,
+      awakeMin: todayStages ? todayStages.awakeMin : null,
+      restorativeMin: todayStages ? todayStages.restorativeMin : null,
+      restorativePct: todayStages ? todayStages.restorativePct : null,
+      deepPct: todayStages ? todayStages.deepPct : null,
+      remPct: todayStages ? todayStages.remPct : null,
+      efficiencyPct: todayStages ? todayStages.efficiencyPct : null,
+      trend7dPct,
+      baselinePct: stageBaselinePct,
+      deltaPct: stageDeltaPct,
+      z: stageZ,
+      baselineDays: stageBaselineDays,
+      labelVi: STAGE_LABELS[stageStatus].vi,
+      labelEn: STAGE_LABELS[stageStatus].en,
+    };
 
     // 3. Breathing rate & SpO2 deltas + robust z-scores
     const breathArr = prev28.map(x => x.sleep ? num(x.sleep.breath) : null).filter(v => v !== null);
@@ -1734,17 +1914,40 @@
       why.push(`nợ ngủ 3 ngày ${sleepDebt3d}h`);
     }
 
+    if (todayStages) {
+      if (stageStatus === 'declining') {
+        let stPen = 4;
+        if ((stageZ !== null && stageZ <= -1.5) || (stageBaselineDays >= 3 && stageDeltaPct !== null && stageDeltaPct <= -8) || todayStages.restorativePct < 22) {
+          stPen = 8;
+        } else if ((stageZ !== null && stageZ <= -1.2) || (stageBaselineDays >= 3 && stageDeltaPct !== null && stageDeltaPct <= -6) || todayStages.restorativePct < 25) {
+          stPen = 6;
+        }
+        score -= stPen;
+        const dBit = (stageBaselineDays >= 3 && stageDeltaPct !== null) ? ` (${stageDeltaPct > 0 ? '+' : ''}${stageDeltaPct}% so nền)` : '';
+        why.push(`Sâu+REM ${todayStages.restorativePct}%${dBit}`);
+      } else if (stageStatus === 'improving') {
+        score += (stageZ !== null && stageZ >= 1.2) ? 4 : 2;
+        why.push(`Sâu+REM tốt (${todayStages.restorativePct}%)`);
+      }
+      if (todayStages.efficiencyPct !== null && todayStages.efficiencyPct < 80) {
+        score -= Math.min(5, Math.round((82 - todayStages.efficiencyPct) * 0.5));
+        why.push(`hiệu suất ngủ ${todayStages.efficiencyPct}%`);
+      }
+    }
+
     if (hrZ !== null) {
-      const hrLabel = hrSource === 'night_hr' ? 'HR đêm' : 'HR nghỉ';
+      const hrLabel = hrSource === 'night_hr' ? 'HR đêm' : hrSource === 'night_hr_est' ? 'HR đêm (ước tính)' : 'HR nghỉ';
       if (hrZ >= 0.8) {
-        score -= Math.min(24, Math.round((hrZ - 0.5) * 7.5));
+        const cap = usedEstimatedHr ? 14 : 24;
+        score -= Math.min(cap, Math.round((hrZ - 0.5) * (usedEstimatedHr ? 5.5 : 7.5)));
         why.push(`${hrLabel} +${fmtCleanNum(Math.max(0, hrDelta || 0))} bpm (z +${hrZ})`);
       } else if (hrZ <= -0.8) {
-        score += Math.min(6, Math.round(Math.abs(hrZ + 0.5) * 3));
+        score += Math.min(usedEstimatedHr ? 3 : 6, Math.round(Math.abs(hrZ + 0.5) * 3));
         why.push(`${hrLabel} tốt (${hrValue} bpm)`);
       }
-    } else if (hrDelta !== null && hrDelta >= 5) {
-      score -= Math.min(15, Math.round((hrDelta - 3) * 2.5));
+    } else if (hrDelta !== null && hrDelta >= (hrBaselineDays < 3 ? 6 : 5)) {
+      const cap = hrBaselineDays < 3 ? 8 : 15;
+      score -= Math.min(cap, Math.round((hrDelta - 3) * (hrBaselineDays < 3 ? 1.8 : 2.5)));
       why.push(`HR nghỉ +${fmtCleanNum(hrDelta)} bpm`);
     }
 
@@ -1769,13 +1972,13 @@
       why.push(`còn ${Math.round(remainingRecoverH)}h hồi phục`);
     }
 
-    // Early illness / gentle recovery warning (z >= 2 on night/rest HR or respiratory/SpO2 shift)
-    const hrSpike = hrZ !== null && hrZ >= 2;
+    // Early illness / gentle recovery warning (z >= 2 on optical night/rest HR or respiratory/SpO2 shift)
+    const hrSpike = hrZ !== null && (!usedEstimatedHr ? hrZ >= 2 : hrZ >= 2.5);
     const respShift = (breathDelta !== null && breathDelta >= 1.5) || (breathZ !== null && breathZ >= 2);
     const spo2Shift = (spo2Delta !== null && spo2Delta <= -2) || (spo2DropZ !== null && spo2DropZ >= 2) || (spo2 !== null && spo2 < 94);
 
     let illnessWarning = { active: false, severity: null, message: null, short: null };
-    if (hrSpike && (respShift || spo2Shift)) {
+    if (hrSpike && !usedEstimatedHr && (respShift || spo2Shift)) {
       illnessWarning = {
         active: true,
         severity: 'high',
@@ -1790,11 +1993,46 @@
         short: 'Chỉ số đêm lệch chuẩn (z ≥ 2) · tập nhẹ',
         message: 'Nhịp tim hoặc hô hấp ban đêm cao hơn nền 28 ngày (z ≥ 2) — cơ thể đang cần hồi phục thêm, nên giữ tạ vừa sức và tránh đẩy sát thất bại.',
       };
-      score = Math.min(score, hrZ !== null && hrZ >= 3 ? 52 : 68);
+      score = Math.min(score, hrZ !== null && hrZ >= 3 && !usedEstimatedHr ? 52 : 68);
     }
 
     score = clamp(Math.round(score), 0, 100);
     const level = score >= 75 ? 'good' : score >= 55 ? 'mid' : 'low';
+
+    // Data coverage & graceful sparse-watch fallback telemetry
+    const hasSleep = sleepH !== null;
+    const hasStages = Boolean(todayStages);
+    const hasHr = hrValue !== null;
+    const hasHrBaseline = hrZ !== null;
+    const confidence = (hasSleep && hasHr && hasHrBaseline && !usedEstimatedHr && !usedManualSleep && !usedRecentFallback)
+      ? 'high'
+      : ((hasSleep && (hasHr || hasStages)) || (hasHr && hasHrBaseline)) && !usedRecentFallback
+        ? 'medium'
+        : 'low';
+    const sparse = confidence !== 'high';
+
+    let fallbackNote = null;
+    if (usedRecentFallback) {
+      fallbackNote = 'Chưa có dữ liệu đồng hồ hôm nay — ước tính tạm từ 3 ngày gần nhất.';
+    } else if (usedManualSleep && !hasHr) {
+      fallbackNote = 'Đang tính từ giờ ngủ tự nhập (chưa có dữ liệu nhịp tim đồng hồ).';
+    } else if (!hasHr && hasSleep) {
+      fallbackNote = hasStages
+        ? 'Thiếu HR đêm/nghỉ từ đồng hồ — đang chấm theo giấc ngủ & giai đoạn Sâu/REM.'
+        : 'Thiếu HR đêm/nghỉ & phân tầng ngủ — đang chấm tạm theo tổng giờ ngủ.';
+    } else if (usedEstimatedHr) {
+      fallbackNote = hasHrBaseline
+        ? 'Chưa có HR ngủ chính thức — đang dùng tạm HR ước tính ban đêm từ biểu đồ giờ.'
+        : `Dùng tạm HR ban đêm ước tính · đang xây nền (${hrBaselineDays}/3 ngày).`;
+    } else if (hasHr && !hasHrBaseline) {
+      fallbackNote = `Đang xây nền nhịp tim (${hrBaselineDays}/3 ngày) — z-score sẽ chính xác hơn khi đủ 3 đêm.`;
+    } else if (!hasSleep && hasHr) {
+      fallbackNote = 'Chưa có dữ liệu giấc ngủ đêm qua — đang chấm tạm theo nhịp tim nghỉ.';
+    } else if (usedPrevDayHr) {
+      fallbackNote = 'Chưa có HR đêm/nghỉ hôm nay — đang dùng tạm HR nghỉ hôm qua so nền 28 ngày.';
+    } else if (!hasStages && hasSleep) {
+      fallbackNote = 'Chưa có dữ liệu giai đoạn ngủ (Sâu/REM) — đang chấm theo giờ ngủ & HR z-score.';
+    }
 
     let advice = 'Tập đúng giáo án, ưu tiên kỹ thuật và đẩy tiến bộ.';
     if (illnessWarning.active && illnessWarning.severity === 'high') {
@@ -1809,6 +2047,22 @@
       score,
       level,
       advice,
+      confidence,
+      sparse,
+      fallbackNote,
+      dataCoverage: {
+        hasSleep,
+        hasStages,
+        hasHr,
+        hasHrBaseline,
+        hrBaselineDays,
+        stageBaselineDays,
+        usedEstimatedHr,
+        usedPrevDayHr,
+        usedManualSleep,
+        usedRecentFallback,
+      },
+      sleepStageTrend,
       illnessWarning,
       earlyIllnessWarning: illnessWarning.active,
       stressUsed: false, // explicit guarantee per user preference
@@ -1817,9 +2071,18 @@
         sleepH,
         sleepScore,
         sleepDebt3d,
+        deepMin: sleepStageTrend.deepMin,
+        remMin: sleepStageTrend.remMin,
+        restorativePct: sleepStageTrend.restorativePct,
+        stageTrend7dPct: sleepStageTrend.trend7dPct,
+        stageBaselinePct: sleepStageTrend.baselinePct,
+        stageDeltaPct: sleepStageTrend.deltaPct,
+        stageZ: sleepStageTrend.z,
+        efficiencyPct: sleepStageTrend.efficiencyPct,
         hrValue,
         hrSource,
         hrBaseline,
+        hrBaselineDays,
         hrDelta,
         hrZ,
         breath,
@@ -1842,6 +2105,102 @@
         preferMobility: level === 'low',
       },
     };
+  }
+
+  function renderReadinessBreakdownHTML(rd2, options = {}) {
+    if (!rd2) return '';
+    const lang = options.lang === 'en' ? 'en' : 'vi';
+    const isEn = lang === 'en';
+    const m = rd2.metrics || {};
+    const st = rd2.sleepStageTrend || {};
+    const cov = rd2.dataCoverage || {};
+    const col = rd2.level === 'good' ? 'var(--ok)' : rd2.level === 'mid' ? 'var(--pr)' : 'var(--bad)';
+    const lvlTxt = isEn
+      ? (rd2.level === 'good' ? 'Ready' : rd2.level === 'mid' ? 'Moderate' : 'Low')
+      : (rd2.level === 'good' ? 'Tốt' : rd2.level === 'mid' ? 'Trung bình' : 'Thấp');
+
+    // Confidence / sparse badge
+    let confBadge = '';
+    if (rd2.sparse) {
+      const confTxt = isEn
+        ? (rd2.confidence === 'low' ? 'Sparse data' : 'Partial data')
+        : (rd2.confidence === 'low' ? 'Dữ liệu ít' : 'Đang xây nền');
+      confBadge = `<span class="badge rd-conf">${esc(confTxt)}</span>`;
+    }
+
+    // 1. Sleep stat
+    const sleepVal = m.sleepH !== null && m.sleepH !== undefined ? `${m.sleepH}h` : '—';
+    const sleepSub = m.sleepDebt3d >= 1.5
+      ? (isEn ? `3d debt ${m.sleepDebt3d}h` : `nợ 3 ngày ${m.sleepDebt3d}h`)
+      : (m.sleepScore ? (isEn ? `score ${m.sleepScore}` : `điểm ${m.sleepScore}`) : '');
+
+    // 2. Sleep-stage trend stat (falls back to SpO2 when stages missing)
+    let stageLabel = isEn ? 'Deep + REM' : 'Sâu + REM';
+    let stageVal = '—';
+    let stageSub = '';
+    let stageCol = '';
+    if (st.available && st.restorativePct !== null) {
+      const arrow = st.status === 'improving' ? '↑ ' : st.status === 'declining' ? '↓ ' : '';
+      stageVal = `${arrow}${st.restorativePct}%`;
+      stageCol = st.status === 'improving' ? 'var(--ok)' : st.status === 'declining' ? 'var(--pr)' : '';
+      if (st.deltaPct !== null && st.baselineDays >= 3) {
+        stageSub = `${st.deltaPct >= 0 ? '+' : ''}${st.deltaPct}% ${isEn ? 'vs base' : 'so nền'}`;
+      } else if (st.deepMin !== null && st.remMin !== null) {
+        stageSub = isEn ? `D ${st.deepMin}′ · R ${st.remMin}′` : `Sâu ${st.deepMin}′ · REM ${st.remMin}′`;
+      }
+    } else if (m.spo2) {
+      stageLabel = 'SpO2';
+      stageVal = `${m.spo2}%`;
+      stageSub = m.spo2Delta !== null ? `${m.spo2Delta >= 0 ? '+' : ''}${m.spo2Delta}%` : '';
+    } else if (st.available && st.trend7dPct !== null) {
+      stageVal = `${st.trend7dPct}%`;
+      stageSub = isEn ? '7d avg' : 'TB 7 ngày';
+    } else {
+      stageSub = isEn ? 'No stages' : 'Chưa có tầng ngủ';
+    }
+
+    // 3. HR z-score stat
+    const hrLabel = m.hrSource === 'night_hr' || m.hrSource === 'night_hr_est'
+      ? (isEn ? 'Night HR' : 'HR đêm')
+      : (isEn ? 'Rest HR' : 'HR nghỉ');
+    const hrVal = m.hrValue !== null && m.hrValue !== undefined ? `${m.hrValue} bpm` : '—';
+    let hrSub = '';
+    let hrCol = '';
+    if (m.hrZ !== null && m.hrZ !== undefined) {
+      hrSub = `z ${m.hrZ >= 0 ? '+' : ''}${m.hrZ}`;
+      if (m.hrZ >= 1.5) hrCol = 'var(--bad)';
+      else if (m.hrZ >= 0.8) hrCol = 'var(--pr)';
+      else if (m.hrZ <= -0.8) hrCol = 'var(--ok)';
+    } else if (m.hrValue !== null && m.hrValue !== undefined) {
+      hrSub = isEn ? `base ${cov.hrBaselineDays || 0}/3d` : `nền ${cov.hrBaselineDays || 0}/3 đêm`;
+    } else {
+      hrSub = isEn ? 'No watch HR' : 'Chưa có HR';
+    }
+
+    const pills = [
+      { k: isEn ? 'Sleep' : 'Giấc ngủ', v: sleepVal, sub: sleepSub, c: '' },
+      { k: stageLabel, v: stageVal, sub: stageSub, c: stageCol },
+      { k: hrLabel, v: hrVal, sub: hrSub, c: hrCol },
+    ];
+
+    return `<div class="rd-v2">
+      <div class="between" style="gap:8px;align-items:center">
+        <div class="row" style="gap:8px;min-width:0">
+          <span class="badge num" style="background:${col};color:#0b0d10;font-size:13px;padding:3px 9px">${rd2.score}/100</span>
+          <b style="color:${col};font-size:17px">${esc(lvlTxt)}</b>
+          ${confBadge}
+        </div>
+        <span class="tiny muted ellipsis">${esc((rd2.why || []).slice(0, 3).join(' · '))}</span>
+      </div>
+      ${rd2.illnessWarning && rd2.illnessWarning.active ? `<div class="notice" style="margin:10px 0 0">${esc(rd2.illnessWarning.message)}</div>` : ''}
+      <div class="grid3 rd-grid" style="margin-top:10px">${pills.map(p => `<div class="rd-cell">
+        <div class="tiny muted">${esc(p.k)}</div>
+        <b class="num" ${p.c ? `style="color:${p.c}"` : ''}>${esc(p.v)}</b>
+        ${p.sub ? `<div class="tiny dim ellipsis">${esc(p.sub)}</div>` : ''}
+      </div>`).join('')}</div>
+      ${rd2.fallbackNote ? `<div class="rd-fallback tiny muted">${esc(rd2.fallbackNote)}</div>` : ''}
+      <p class="small" style="margin:8px 0 0;color:${col}">${esc(rd2.advice)}</p>
+    </div>`;
   }
 
   function adjustWorkoutForReadiness(db, workout, readinessResult) {
@@ -2071,7 +2430,7 @@
   }
 
   // =========================================================================
-  // 5. WEEKLY MUSCLE TARGET BANDS
+  // 5. WEEKLY MUSCLE TARGET BANDS (WITH CHEST+SHOULDERS & BACK+LATS PRIORITY)
   // =========================================================================
 
   // Major muscles: 10-16 hard sets/week; Smaller muscles: 6-12 hard sets/week
@@ -2087,6 +2446,49 @@
     'Bắp chân':  { min: 6,  max: 12, category: 'small' },
     'Core':      { min: 6,  max: 12, category: 'small' },
   };
+
+  // Default priority focus: Chest + Shoulders (Ngực + Vai) and Back + Lats (Lưng + Xô)
+  const DEFAULT_PRIORITY_MUSCLES = ['Ngực', 'Vai', 'Lưng'];
+  const DEFAULT_PRIORITY_GROUPS = [
+    {
+      id: 'chest_shoulders',
+      labelVi: 'Ngực + Vai',
+      labelEn: 'Chest + Shoulders',
+      tagVi: 'Ưu tiên Ngực + Vai',
+      tagEn: 'Chest + Shoulders Priority',
+      muscles: ['Ngực', 'Vai'],
+      trackLats: false,
+    },
+    {
+      id: 'back_lats',
+      labelVi: 'Lưng + Xô',
+      labelEn: 'Back + Lats',
+      tagVi: 'Ưu tiên Lưng + Xô',
+      tagEn: 'Back + Lats Priority',
+      muscles: ['Lưng'],
+      trackLats: true,
+    },
+  ];
+
+  // Fractional credit toward Lats (Xô) for back exercises (1.0 vertical pull / primary lats, 0.5 lat-involved rows)
+  function latCreditOf(ex, it) {
+    const obj = ex || it || {};
+    const sub = obj.subMuscles || {};
+    if (Array.isArray(sub.primary) && sub.primary.includes('lats')) return 1;
+    if (Array.isArray(sub.secondary) && sub.secondary.includes('lats')) return 0.5;
+    if (obj.movementPattern === 'vertical_pull') return 1;
+    const txt = String((obj.name || '') + ' ' + (obj.nameEn || '') + ' ' + ((it && it.name) || ''));
+    if (/\b(pull[- ]?up|chin[- ]?up|lat\s*pulldown|pullover|straight[- ]?arm)\b|kéo xô|kéo xà/i.test(txt)) return 1;
+    const ms = (ex && ex.muscles) || (it && it.muscles) || [];
+    if (ms[0] === 'Lưng' && /\b(row|lat)\b|xô/i.test(txt + ' ' + (obj.focus || ''))) return 0.5;
+    return 0;
+  }
+
+  function priorityGroupOf(muscle) {
+    if (muscle === 'Ngực' || muscle === 'Vai') return 'chest_shoulders';
+    if (muscle === 'Lưng') return 'back_lats';
+    return null;
+  }
 
   function resolveMuscleBand(muscle, customMap) {
     const base = DEFAULT_MUSCLE_TARGETS[muscle] || { min: 6, max: 12, category: 'small' };
@@ -2110,12 +2512,19 @@
     const wkEnd = addDays(wk, 6);
     const opts = options || {};
     const customTargets = Object.assign({}, (db && db.settings && db.settings.muscleTargets) || {}, opts.targets || {});
+    const rawPriority = Array.isArray(opts.priorityMuscles)
+      ? opts.priorityMuscles
+      : (db && db.settings && Array.isArray(db.settings.priorityMuscles))
+        ? db.settings.priorityMuscles
+        : DEFAULT_PRIORITY_MUSCLES;
+    const prioritySet = new Set(rawPriority);
 
     const exMap = {};
     for (const e of ((db && db.exercises) || [])) exMap[e.id] = e;
 
     const rawCounts = {};
     let totalHardSets = 0;
+    let rawLatSets = 0;
     const workouts = ((db && db.workouts) || []).filter(w =>
       (w.status === 'done' || (opts.includeActive && w.status === 'active')) && w.date >= wk && w.date <= wkEnd
     );
@@ -2135,10 +2544,18 @@
           if (idx === 0 && skipPrimary && (m === 'Đùi trước' || m === 'Tay trước')) return;
           rawCounts[m] = (rawCounts[m] || 0) + n * (idx === 0 ? 1 : 0.5);
         });
+        const lw = latCreditOf(ex, it);
+        if (lw > 0) rawLatSets += n * lw;
       }
     }
 
-    const orderedNames = [...new Set([...Object.keys(DEFAULT_MUSCLE_TARGETS), ...Object.keys(customTargets), ...Object.keys(rawCounts)])];
+    const latSets = round1(Math.min(rawCounts['Lưng'] || rawLatSets, rawLatSets));
+    const allNames = [...new Set([...Object.keys(DEFAULT_MUSCLE_TARGETS), ...Object.keys(customTargets), ...Object.keys(rawCounts)])];
+    // Order priority muscles first (Ngực, Vai, Lưng by default) while preserving canonical order within each tier
+    const orderedNames = [
+      ...rawPriority.filter(m => allNames.includes(m)),
+      ...allNames.filter(m => !prioritySet.has(m)),
+    ];
     const muscles = [];
     const byMuscle = {};
 
@@ -2149,6 +2566,9 @@
       const surplus = sets > band.max ? round1(sets - band.max) : 0;
       const status = sets < band.min ? 'below' : sets <= band.max ? 'in_band' : 'above';
       const pct = band.max > 0 ? clamp(Math.round((sets / band.max) * 100), 0, 100) : 100;
+      const pctOfMin = band.min > 0 ? clamp(Math.round((sets / band.min) * 100), 0, 100) : 100;
+      const isPriority = prioritySet.has(m);
+      const pGroup = isPriority ? priorityGroupOf(m) : null;
       const message = status === 'below'
         ? `${m} còn thiếu ${fmtCleanNum(deficit)} hiệp`
         : status === 'in_band'
@@ -2158,28 +2578,82 @@
       const entry = {
         muscle: m,
         category: band.category,
+        priority: isPriority,
+        priorityGroup: pGroup,
         sets,
         min: band.min,
         max: band.max,
         deficit,
+        remaining: deficit,
         surplus,
         status,
         pct,
+        pctOfMin,
         message,
       };
       muscles.push(entry);
       byMuscle[m] = entry;
     }
 
-    const deficits = muscles.filter(x => x.status === 'below').sort((a, b) => b.deficit - a.deficit);
+    // Combined priority focus blocks: Chest + Shoulders (Ngực + Vai) and Back + Lats (Lưng + Xô)
+    const priorityGroups = DEFAULT_PRIORITY_GROUPS.map(g => {
+      const members = g.muscles.map(m => byMuscle[m]).filter(Boolean);
+      const sets = round1(members.reduce((a, x) => a + x.sets, 0));
+      const min = round1(members.reduce((a, x) => a + x.min, 0));
+      const max = round1(members.reduce((a, x) => a + x.max, 0));
+      const deficit = sets < min ? round1(min - sets) : 0;
+      const surplus = sets > max ? round1(sets - max) : 0;
+      const status = sets < min ? 'below' : sets <= max ? 'in_band' : 'above';
+      const pct = max > 0 ? clamp(Math.round((sets / max) * 100), 0, 100) : 100;
+      const pctOfMin = min > 0 ? clamp(Math.round((sets / min) * 100), 0, 100) : 100;
+      const gLatSets = g.trackLats ? latSets : null;
+      const upperBackSets = g.trackLats ? round1(Math.max(0, sets - latSets)) : null;
+      const active = g.muscles.some(m => prioritySet.has(m));
+      const message = status === 'below'
+        ? `${g.labelVi} còn thiếu ${fmtCleanNum(deficit)} hiệp (${fmtCleanNum(sets)}/${min}–${max})`
+        : status === 'in_band'
+          ? `${g.labelVi} đạt chuẩn (${fmtCleanNum(sets)}/${min}–${max} hiệp)`
+          : `${g.labelVi} vượt ngưỡng (+${fmtCleanNum(surplus)} hiệp)`;
+      return {
+        id: g.id,
+        labelVi: g.labelVi,
+        labelEn: g.labelEn,
+        tagVi: g.tagVi,
+        tagEn: g.tagEn,
+        muscles: g.muscles.slice(),
+        active,
+        sets,
+        min,
+        max,
+        deficit,
+        surplus,
+        status,
+        pct,
+        pctOfMin,
+        latSets: gLatSets,
+        upperBackSets,
+        breakdown: members.map(x => ({ muscle: x.muscle, sets: x.sets, min: x.min, max: x.max, status: x.status, deficit: x.deficit, pctOfMin: x.pctOfMin })),
+        message,
+      };
+    });
+
+    const deficits = muscles
+      .filter(x => x.status === 'below')
+      .sort((a, b) => (b.priority ? 1 : 0) - (a.priority ? 1 : 0) || b.deficit - a.deficit);
+    const priorityDeficits = deficits.filter(x => x.priority);
+
     return {
       weekStart: wk,
       weekEnd: wkEnd,
       workoutCount: workouts.length,
       totalHardSets,
+      latSets,
+      priorityMuscles: [...prioritySet],
+      priorityGroups,
       muscles,
       byMuscle,
       deficits,
+      priorityDeficits,
       deficitMessages: deficits.map(d => d.message),
       inBandCount: muscles.filter(x => x.status === 'in_band').length,
       belowCount: deficits.length,
@@ -2187,28 +2661,97 @@
     };
   }
 
-  function renderMuscleTargetsHTML(progress) {
+  function renderMuscleTargetsHTML(progress, options = {}) {
     if (!progress || !progress.muscles) return '';
+    const isEn = options.lang === 'en';
+    const compact = Boolean(options.compact);
+    const mLbl = m => isEn ? (MUSCLE_EN[m] || m) : m;
+
+    const statusColor = st => st === 'in_band' ? 'var(--ok)' : st === 'above' ? 'var(--info)' : 'var(--pr)';
+    const statusPill = (item) => {
+      if (item.status === 'in_band') {
+        return `<span class="badge ok">${isEn ? 'On target' : 'Đạt chuẩn'}</span>`;
+      }
+      if (item.status === 'above') {
+        return `<span class="badge mt-above">+${fmtCleanNum(item.surplus)} ${isEn ? 'over' : 'vượt'}</span>`;
+      }
+      return `<span class="badge pr">${isEn ? `−${fmtCleanNum(item.deficit)} left` : `Thiếu ${fmtCleanNum(item.deficit)}`}</span>`;
+    };
+
+    const barHTML = (sets, min, max, status) => {
+      const scaleMax = Math.max(max * 1.15, sets, 1);
+      const fillW = clamp((sets / scaleMax) * 100, 0, 100).toFixed(1);
+      const bandL = clamp((min / scaleMax) * 100, 0, 100).toFixed(1);
+      const bandW = clamp(((max - min) / scaleMax) * 100, 0, 100).toFixed(1);
+      const maxL = clamp((max / scaleMax) * 100, 0, 100).toFixed(1);
+      const col = statusColor(status);
+      return `<div class="track mt-track" aria-hidden="true">
+        <div class="mt-band" style="left:${bandL}%;width:${bandW}%"></div>
+        <div class="fill mt-fill" style="width:${fillW}%;background:${col}"></div>
+        <div class="mt-tick" style="left:${bandL}%"></div>
+        <div class="mt-tick mt-tick-max" style="left:${maxL}%"></div>
+      </div>`;
+    };
+
+    // Priority Focus Blocks (Chest + Shoulders, Back + Lats)
+    const activePrioGroups = (progress.priorityGroups || []).filter(g => g.active);
+    let prioHTML = '';
+    if (activePrioGroups.length) {
+      prioHTML = `<div class="mt-prio-grid">${activePrioGroups.map(g => {
+        const title = isEn ? g.labelEn : g.labelVi;
+        const subLine = g.id === 'back_lats'
+          ? (isEn
+            ? `Lats: ${fmtCleanNum(g.latSets || 0)} sets · Mid/Upper back: ${fmtCleanNum(g.upperBackSets || 0)}`
+            : `Xô (lats): ${fmtCleanNum(g.latSets || 0)} hiệp · Lưng giữa/trên: ${fmtCleanNum(g.upperBackSets || 0)}`)
+          : g.breakdown.map(b => `${mLbl(b.muscle)} ${fmtCleanNum(b.sets)}/${b.min}–${b.max}`).join(' · ');
+        return `<div class="mt-prio-card" data-prio-group="${esc(g.id)}">
+          <div class="between" style="gap:6px">
+            <span class="mt-prio-title"><span class="mt-star" aria-hidden="true">★</span><b>${esc(title)}</b></span>
+            ${statusPill(g)}
+          </div>
+          <div class="between tiny" style="margin:6px 0 4px">
+            <span class="num"><b style="font-size:15px">${fmtCleanNum(g.sets)}</b> <span class="muted">/ ${g.min}–${g.max} ${isEn ? 'sets' : 'hiệp'}</span></span>
+            <span class="num muted">${g.pctOfMin}% ${isEn ? 'min goal' : 'ngưỡng tối thiểu'}</span>
+          </div>
+          ${barHTML(g.sets, g.min, g.max, g.status)}
+          <div class="tiny muted ellipsis" style="margin-top:5px">${esc(subLine)}</div>
+        </div>`;
+      }).join('')}</div>`;
+    }
+
+    if (compact) {
+      const topDef = (progress.priorityDeficits && progress.priorityDeficits.length ? progress.priorityDeficits : progress.deficits || []).slice(0, 3);
+      const foot = topDef.length
+        ? `<p class="tiny muted" style="margin:8px 0 0">${isEn ? 'Focus next: ' : 'Ưu tiên bù: '}${esc(topDef.map(d => `${mLbl(d.muscle)} −${fmtCleanNum(d.deficit)}`).join(' · '))}</p>`
+        : `<p class="tiny" style="margin:8px 0 0;color:var(--ok)">${isEn ? 'Priority targets hit this week!' : 'Các nhóm cơ ưu tiên đã đạt ngưỡng tuần này!'}</p>`;
+      return `<div class="muscle-bands muscle-bands-compact">${prioHTML}${foot}</div>`;
+    }
+
     const rows = progress.muscles.map(m => {
-      const scaleMax = Math.max(m.max * 1.15, m.sets, 1);
-      const fillW = clamp((m.sets / scaleMax) * 100, 0, 100).toFixed(1);
-      const bandL = clamp((m.min / scaleMax) * 100, 0, 100).toFixed(1);
-      const bandW = clamp(((m.max - m.min) / scaleMax) * 100, 0, 100).toFixed(1);
-      const col = m.status === 'in_band' ? 'var(--acc)' : m.status === 'above' ? 'var(--info)' : 'var(--pr)';
-      return `<div class="mbar" style="grid-template-columns:88px 1fr 68px">
-        <span>${esc(m.muscle)}</span>
-        <div class="track">
-          <div style="position:absolute;top:0;bottom:0;left:${bandL}%;width:${bandW}%;background:rgba(255,255,255,.09)"></div>
-          <div class="fill" style="width:${fillW}%;background:${col}"></div>
-        </div>
-        <span class="num tiny" style="text-align:right"><b>${fmtCleanNum(m.sets)}</b> <span class="dim">/ ${m.min}–${m.max}</span></span>
+      const tag = m.status === 'in_band'
+        ? `<span class="mt-tag ok">✓</span>`
+        : m.status === 'above'
+          ? `<span class="mt-tag above">+${fmtCleanNum(m.surplus)}</span>`
+          : `<span class="mt-tag below">−${fmtCleanNum(m.deficit)}</span>`;
+      return `<div class="mbar mt-row${m.priority ? ' mt-row-prio' : ''}" data-muscle="${esc(m.muscle)}">
+        <span class="mt-name ellipsis">${m.priority ? '<span class="mt-star" title="Ưu tiên">★</span>' : ''}${esc(mLbl(m.muscle))}</span>
+        ${barHTML(m.sets, m.min, m.max, m.status)}
+        <span class="num tiny mt-val"><b>${fmtCleanNum(m.sets)}</b><span class="dim">/${m.min}–${m.max}</span> ${tag}</span>
       </div>`;
     }).join('');
-    const topDef = progress.deficitMessages.slice(0, 3);
+
+    const legendHTML = `<div class="mt-legend tiny muted">
+      <span><i style="background:var(--pr)"></i>${isEn ? 'Below min' : 'Chưa đủ'}</span>
+      <span><i style="background:var(--ok)"></i>${isEn ? 'Optimal band' : 'Trong ngưỡng'}</span>
+      <span><i style="background:var(--info)"></i>${isEn ? 'Above max' : 'Vượt ngưỡng'}</span>
+    </div>`;
+
+    const topDef = (progress.priorityDeficits && progress.priorityDeficits.length ? progress.priorityDeficits : progress.deficits || []).slice(0, 3);
     const footer = topDef.length
-      ? `<p class="tiny muted" style="margin:8px 0 0">${esc(topDef.join(' · '))}</p>`
-      : `<p class="tiny" style="margin:8px 0 0;color:var(--ok)">Tất cả nhóm cơ đều đạt dải mục tiêu tuần này!</p>`;
-    return `<div class="muscle-bands">${rows}${footer}</div>`;
+      ? `<p class="tiny muted" style="margin:8px 0 0">${esc(topDef.map(d => isEn ? `${mLbl(d.muscle)} needs ${fmtCleanNum(d.deficit)} more` : d.message).join(' · '))}</p>`
+      : `<p class="tiny" style="margin:8px 0 0;color:var(--ok)">${isEn ? 'All muscle groups hit target bands this week!' : 'Tất cả nhóm cơ đều đạt dải mục tiêu tuần này!'}</p>`;
+
+    return `<div class="muscle-bands">${prioHTML}${legendHTML}<div class="mt-list">${rows}</div>${footer}</div>`;
   }
 
   // =========================================================================
@@ -2935,6 +3478,8 @@
     BAR_TYPES,
     PLATE_SPECS,
     DEFAULT_MUSCLE_TARGETS,
+    DEFAULT_PRIORITY_MUSCLES,
+    DEFAULT_PRIORITY_GROUPS,
     MUSCLE_EN,
     // 1. Plate Calculator
     calcPlates,
@@ -2950,11 +3495,15 @@
     importExternalHealthCSV,
     // 4. Readiness v2 & Weekly TDEE Auto-Tune
     robustZ,
+    sleepStageMetrics,
+    overnightHourlyHr,
     computeReadinessV2,
+    renderReadinessBreakdownHTML,
     adjustWorkoutForReadiness,
     emaSmoothBodyWeight,
     computeNutritionAutoTune,
     // 5. Weekly Muscle Target Bands
+    latCreditOf,
     muscleTargetProgress,
     renderMuscleTargetsHTML,
     // 6. Viral 1080x1350 Share Card PNG

@@ -328,13 +328,17 @@
         const mp = GymTools.muscleTargetProgress(db, today);
         const hv = {}, tg = {};
         for (const m of mp.muscles) { hv[m.muscle] = m.sets; tg[m.muscle] = m.min; }
-        h += `<div class="card"><div class="between" style="margin-bottom:8px"><b>${esc(tr('side.muscleMap'))}</b><span class="tiny muted num">${mp.totalHardSets} ${esc(tr('history.sets'))}</span></div>${BodyMap.renderSVG({ mode: 'heatmap', heatVolumes: hv, targets: tg, lang: curLang() })}</div>`;
+        h += `<div class="card"><div class="between" style="margin-bottom:8px"><b>${esc(tr('side.muscleMap'))}</b><span class="tiny muted num">${mp.totalHardSets} ${esc(tr('history.sets'))}</span></div>${BodyMap.renderSVG({ mode: 'heatmap', heatVolumes: hv, targets: tg, lang: curLang() })}<div style="margin-top:10px">${GymTools.renderMuscleTargetsHTML(mp, { lang: curLang(), compact: true })}</div></div>`;
       }
       if (GymTools) {
         const rd2 = GymTools.computeReadinessV2(db, today);
         const at = GymTools.computeNutritionAutoTune(db, today);
+        const rdSub = rd2
+          ? [rd2.metrics.hrZ !== null ? `HR z ${rd2.metrics.hrZ >= 0 ? '+' : ''}${rd2.metrics.hrZ}` : null, rd2.sleepStageTrend && rd2.sleepStageTrend.available && rd2.sleepStageTrend.restorativePct !== null ? `Sâu+REM ${rd2.sleepStageTrend.restorativePct}%` : null].filter(Boolean).join(' · ')
+          : '';
         h += `<div class="card small"><b style="display:block;margin-bottom:6px">${esc(tr('side.readinessTdee'))}</b>
-          <div class="between"><span>${esc(tr('today.recovery'))}</span><b class="num" style="color:${rd2 ? (rd2.level === 'good' ? 'var(--ok)' : rd2.level === 'mid' ? 'var(--pr)' : 'var(--bad)') : 'var(--mut)'}">${rd2 ? rd2.score + '/100' : '—'}</b></div>
+          <div class="between"><span>${esc(tr('today.recovery'))} v2</span><b class="num" style="color:${rd2 ? (rd2.level === 'good' ? 'var(--ok)' : rd2.level === 'mid' ? 'var(--pr)' : 'var(--bad)') : 'var(--mut)'}">${rd2 ? rd2.score + '/100' : '—'}</b></div>
+          ${rdSub ? `<div class="tiny muted" style="margin-top:2px">${esc(rdSub)}</div>` : ''}
           <div class="between" style="margin-top:6px"><span>TDEE (EMA)</span><b class="num">${at && at.estimatedTdee ? at.estimatedTdee + ' kcal' : (L.tdee(db, today) ? L.tdee(db, today).value + ' kcal' : '—')}</b></div></div>`;
       }
     }
@@ -393,27 +397,24 @@
     }
     leftCol += `</div></div>`;
 
-    // Readiness v2 (0-100 score, 3d sleep debt, 28d MAD z-score, SpO2/breathing; NO stress)
+    // Readiness v2 (0-100 score, 3d sleep debt, 28d MAD HR z-score, sleep-stage trend, SpO2/breathing; NO stress)
     const rd2 = GymTools ? GymTools.computeReadinessV2(db, today) : null;
     const rd = L.readiness(db, today);
-    if (rd2 || rd) {
-      const level = rd2 ? rd2.level : rd.level;
+    if (rd2) {
+      ui.sleep = rd2.level;
+      leftCol += `<div class="section-t"><h2>${esc(tr('today.recovery'))} v2</h2><button data-act="open" data-page="health" data-id="sleep" data-range="day">${esc(tr('today.details'))}</button></div><div class="card">${GymTools.renderReadinessBreakdownHTML(rd2, { lang: curLang() })}</div>`;
+    } else if (rd) {
+      const level = rd.level;
       ui.sleep = level;
       const col = level === 'good' ? 'var(--ok)' : level === 'mid' ? 'var(--pr)' : 'var(--bad)';
-      const m = (rd2 && rd2.metrics) || {};
-      const sleepH = m.sleepH ?? (rd && rd.sleepH);
-      const deepMin = (db.health && db.health.days[today] && db.health.days[today].sleep && db.health.days[today].sleep.deepMin) || (rd && rd.deepMin);
-      const hrVal = m.hrValue ?? (rd && rd.restHr);
-      const hrDelta = m.hrDelta ?? (rd && rd.rhrDelta);
-      const thirdStat = m.spo2 ? ['SpO2', m.spo2 + '%'] : [tr('today.deepSleep'), deepMin ? deepMin + '′' : '—'];
+      const deepMin = (db.health && db.health.days[today] && db.health.days[today].sleep && db.health.days[today].sleep.deepMin) || rd.deepMin;
       leftCol += `<div class="section-t"><h2>${esc(tr('today.recovery'))}</h2><button data-act="open" data-page="health" data-id="sleep" data-range="day">${esc(tr('today.details'))}</button></div><div class="card">
         <div class="between" style="gap:8px;align-items:center">
-          <div class="row" style="gap:8px"><span class="badge" style="background:${col};color:#0b0d10;font-size:13px;padding:3px 9px">${rd2 ? rd2.score + '/100' : '●'}</span><b style="color:${col};font-size:18px">${esc(tr('today.readiness.' + level))}</b></div>
-          <span class="small muted ellipsis">${esc(((rd2 ? rd2.why : rd.why) || []).join(' · '))}</span>
+          <div class="row" style="gap:8px"><span class="badge" style="background:${col};color:#0b0d10;font-size:13px;padding:3px 9px">●</span><b style="color:${col};font-size:18px">${esc(tr('today.readiness.' + level))}</b></div>
+          <span class="small muted ellipsis">${esc((rd.why || []).join(' · '))}</span>
         </div>
-        ${rd2 && rd2.illnessWarning && rd2.illnessWarning.active ? `<div class="notice" style="margin:10px 0 0">${esc(rd2.illnessWarning.message)}</div>` : ''}
-        <div class="grid3" style="margin-top:10px">${[[tr('today.sleep'), sleepH !== null && sleepH !== undefined ? sleepH + 'h' : '—'], thirdStat, [tr('today.restHr'), hrVal ? hrVal + (hrDelta !== null && hrDelta !== undefined ? ` (${hrDelta >= 0 ? '+' : ''}${hrDelta})` : '') : '—']].map(([k, v]) => `<div><div class="tiny muted">${esc(k)}</div><b class="num">${esc(v)}</b></div>`).join('')}</div>
-        <p class="small" style="margin:10px 0 0;color:${col}">${esc(rd2 && !isEn() ? rd2.advice : tr(level === 'good' ? 'today.sleepGoodTip' : level === 'mid' ? 'today.sleepMidTip' : 'today.sleepLowTip'))}</p></div>`;
+        <div class="grid3" style="margin-top:10px">${[[tr('today.sleep'), rd.sleepH !== null && rd.sleepH !== undefined ? rd.sleepH + 'h' : '—'], [tr('today.deepSleep'), deepMin ? deepMin + '′' : '—'], [tr('today.restHr'), rd.restHr ? rd.restHr + (rd.rhrDelta !== null && rd.rhrDelta !== undefined ? ` (${rd.rhrDelta >= 0 ? '+' : ''}${rd.rhrDelta})` : '') : '—']].map(([k, v]) => `<div><div class="tiny muted">${esc(k)}</div><b class="num">${esc(v)}</b></div>`).join('')}</div>
+        <p class="small" style="margin:10px 0 0;color:${col}">${esc(tr(level === 'good' ? 'today.sleepGoodTip' : level === 'mid' ? 'today.sleepMidTip' : 'today.sleepLowTip'))}</p></div>`;
     } else if (window.HealthSync && HealthSync.isNative() && (db.settings.hcConnected || miSession)) {
       const lr = db.health && db.health.lastResult;
       leftCol += `<div class="section-t"><h2>${esc(tr('today.recovery'))}</h2></div><div class="card"><div class="between"><span class="small"><b>${esc(tr('today.noSleepLastNight'))}</b><br><span class="muted">${lr && lr.latestSleepEnd ? esc(tr('today.latestHcSleep', { time: new Date(lr.latestSleepEnd).toLocaleString(loc(), { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }) })) : esc(tr('today.hcNoSleep'))}</span></span></div><div class="grid2" style="margin-top:10px"><button class="btn sm pri" data-act="openMiFit">${esc(tr('today.openMiFit'))}</button><button class="btn sm" data-act="hcSync" ${ui.hcBusy ? 'disabled' : ''}>${ui.hcBusy ? '<span class="spinner"></span>' : esc(tr('today.resync'))}</button></div><p class="tiny muted" style="margin:8px 0 0">${esc(tr('today.miFitHint'))}</p></div>`;
@@ -457,11 +458,10 @@
       const mp = GymTools.muscleTargetProgress(db, today);
       const hv = {}, tg = {};
       for (const m of mp.muscles) { hv[m.muscle] = m.sets; tg[m.muscle] = m.min; }
-      const topDef = mp.deficits.slice(0, 3).map(d => `${mName(d.muscle)} −${d.deficit}`).join(' · ');
-      rightCol += `<div class="section-t today-bodymap-head"><h2>${esc(tr('progress.muscleMap'))}</h2><button data-act="tab" data-tab="progress">${esc(tr('today.details'))}</button></div>
+      rightCol += `<div class="section-t today-bodymap-head"><h2>${esc(tr('progress.muscleSets'))}</h2><button data-act="tab" data-tab="progress">${esc(tr('today.details'))}</button></div>
         <div class="card today-bodymap-card">${BodyMap.renderSVG({ mode: 'heatmap', heatVolumes: hv, targets: tg, lang: curLang() })}
-        <div class="between small" style="margin-top:10px"><span class="muted">${mp.inBandCount + mp.aboveCount}/${mp.muscles.length} ${isEn() ? 'muscles on target' : 'nhóm cơ đạt ngưỡng'}</span><b class="num">${mp.totalHardSets} ${esc(tr('history.sets'))}</b></div>
-        ${topDef ? `<p class="tiny muted" style="margin:6px 0 0">${isEn() ? 'Focus next: ' : 'Ưu tiên bù: '}${esc(topDef)}</p>` : ''}</div>`;
+        <div class="between small" style="margin:10px 0 8px"><span class="muted">${mp.inBandCount + mp.aboveCount}/${mp.muscles.length} ${isEn() ? 'muscles on target' : 'nhóm cơ đạt ngưỡng'}</span><b class="num">${mp.totalHardSets} ${esc(tr('history.sets'))}</b></div>
+        ${GymTools.renderMuscleTargetsHTML(mp, { lang: curLang(), compact: true })}</div>`;
     }
 
     h += `<div class="dashboard-2col"><div>${leftCol}</div><div>${rightCol}</div></div>`;
@@ -576,7 +576,7 @@
     if (sAvg !== null || nd.length || Object.keys(HD).length) {
       colA += `<div class="section-t"><h2>${esc(tr('progress.sleepRecNut'))}</h2><span class="tiny muted">${esc(tr('progress.14d'))}</span></div><div class="card">${sleepChart(14)}
         <div class="grid3" style="margin-top:8px">${[[tr('progress.sleepAvg'), sAvg !== null ? L.round1(sAvg) + 'h' : '—'], [tr('progress.rhrAvg'), rAvg !== null ? Math.round(rAvg) : '—'], [tr('progress.stepsDay'), stAvg !== null ? Math.round(stAvg).toLocaleString(loc()) : '—']].map(([k, v]) => `<div><div class="tiny muted">${esc(k)}</div><b class="num">${esc(v)}</b></div>`).join('')}</div>
-        ${rd2 ? `<div class="between small" style="margin-top:10px;padding-top:8px;border-top:1px solid var(--line)"><span class="muted">${esc(tr('today.recovery'))} v2</span><b class="num" style="color:${rd2.level === 'good' ? 'var(--ok)' : rd2.level === 'mid' ? 'var(--pr)' : 'var(--bad)'}">${rd2.score}/100 · ${esc(tr('today.readiness.' + rd2.level))}</b></div>` : ''}
+        ${rd2 ? `<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line)">${GymTools.renderReadinessBreakdownHTML(rd2, { lang: curLang() })}</div>` : ''}
         <div class="grid3" style="margin-top:12px;gap:8px"><button class="btn sm" data-act="open" data-page="health" data-id="sleep">${esc(tr('health.tab.sleep'))}</button><button class="btn sm" data-act="open" data-page="health" data-id="hr">${esc(tr('health.tab.hr'))}</button><button class="btn sm" data-act="open" data-page="health" data-id="activity">${esc(tr('health.tab.activity'))}</button></div>
         ${nd.length ? `<div class="grid2" style="margin-top:10px"><div><div class="tiny muted">${esc(tr('progress.kcalAvg', { n: nd.length }))}</div><b class="num">${Math.round(avg(nd.map(x => x.kcal)))}${tg.kcal ? ` / ${tg.kcal}` : ''}</b></div><div><div class="tiny muted">${esc(tr('progress.proteinAvg'))}</div><b class="num">${Math.round(avg(nd.map(x => x.protein)))}${tg.protein ? ` / ${tg.protein}` : ''} g</b></div></div>` : ''}
         ${autoTuneSummaryBlock(today)}</div>`;
@@ -590,7 +590,7 @@
       colB += `<div class="section-t"><h2>${esc(tr('progress.muscleSets'))}</h2><button data-act="open" data-page="muscleTargets">${isEn() ? 'Targets ›' : 'Ngưỡng ›'}</button></div>
         <div class="card">
           ${BodyMap.renderSVG({ mode: 'heatmap', heatVolumes: hv, targets: tMap, lang: curLang() })}
-          <div style="margin-top:12px">${GymTools.renderMuscleTargetsHTML(mp)}</div>
+          <div style="margin-top:12px">${GymTools.renderMuscleTargetsHTML(mp, { lang: curLang() })}</div>
         </div>`;
     } else {
       const cur = ms[wks[wks.length - 1]];
@@ -745,17 +745,28 @@
 
   PAGES.muscleTargets = () => {
     const custom = (db.settings && db.settings.muscleTargets) || {};
-    let h = head(isEn() ? 'Weekly Muscle Targets' : 'Ngưỡng hiệp nặng / tuần', isEn() ? 'Hypertrophy set bands per muscle' : 'Tối ưu 10–16 (nhóm lớn) · 6–12 (nhóm nhỏ)');
+    const prioList = (db.settings && Array.isArray(db.settings.priorityMuscles))
+      ? db.settings.priorityMuscles
+      : (GymTools && GymTools.DEFAULT_PRIORITY_MUSCLES) || ['Ngực', 'Vai', 'Lưng'];
+    const prioSet = new Set(prioList);
+    let h = head(isEn() ? 'Weekly Muscle Targets' : 'Ngưỡng hiệp nặng / tuần', isEn() ? 'Hypertrophy set bands & priority muscles' : 'Ưu tiên Ngực+Vai & Lưng+Xô · 10–16 (lớn) · 6–12 (nhỏ)');
+    h += `<div class="card"><div class="between small" style="margin-bottom:8px"><b>★ ${isEn() ? 'Priority Muscles' : 'Nhóm cơ ưu tiên'}</b><span class="tiny muted">${isEn() ? 'Tap ★ to highlight' : 'Chạm ★ để đánh dấu'}</span></div>
+      <div class="grid2" style="gap:8px;margin-bottom:4px">
+        <button class="btn sm pri" data-act="presetPriorityUpper">★ ${isEn() ? 'Chest+Shoulders & Back' : 'Ưu tiên Ngực+Vai & Lưng+Xô'}</button>
+        <button class="btn sm" data-act="resetMuscleTargets">${isEn() ? 'Science Defaults' : 'Mặc định khoa học'}</button>
+      </div></div>`;
     h += `<div class="card">`;
     for (const m of L.MUSCLES) {
       const def = (GymTools && GymTools.DEFAULT_MUSCLE_TARGETS[m]) || { min: 8, max: 14 };
       const cur = custom[m] || def;
       const lo = Array.isArray(cur) ? cur[0] : (cur.min ?? def.min);
       const hi = Array.isArray(cur) ? cur[1] : (cur.max ?? def.max);
-      h += `<div class="between" style="padding:8px 0;border-bottom:1px solid var(--line)"><b class="small" style="min-width:96px">${esc(mName(m))}</b>
-        <div class="row" style="gap:6px"><input class="inp num" style="width:68px;min-height:44px;text-align:center" inputmode="numeric" data-mtarget="${esc(m)}" data-bound="min" value="${lo}"><span class="muted">–</span><input class="inp num" style="width:68px;min-height:44px;text-align:center" inputmode="numeric" data-mtarget="${esc(m)}" data-bound="max" value="${hi}"><span class="tiny muted">${esc(tr('history.sets'))}</span></div></div>`;
+      const isPrio = prioSet.has(m);
+      h += `<div class="between" style="padding:8px 0;border-bottom:1px solid var(--line);gap:8px">
+        <button type="button" class="chip ${isPrio ? 'on' : ''}" style="min-height:40px;padding:4px 10px" data-act="togglePriorityMuscle" data-muscle="${esc(m)}" aria-pressed="${isPrio}">${isPrio ? '★' : '☆'} ${esc(mName(m))}</button>
+        <div class="row" style="gap:6px"><input class="inp num" style="width:62px;min-height:44px;text-align:center" inputmode="numeric" data-mtarget="${esc(m)}" data-bound="min" value="${lo}"><span class="muted">–</span><input class="inp num" style="width:62px;min-height:44px;text-align:center" inputmode="numeric" data-mtarget="${esc(m)}" data-bound="max" value="${hi}"><span class="tiny muted">${esc(tr('history.sets'))}</span></div></div>`;
     }
-    h += `</div><button class="btn wide" data-act="resetMuscleTargets">${isEn() ? 'Reset to Evidence Defaults' : 'Đặt lại mặc định khoa học'}</button>`;
+    h += `</div>`;
     return h;
   };
 
@@ -1426,8 +1437,13 @@
         h += `<div class="card">` + parts.map(([k, m]) => `<div style="margin:6px 0 10px"><div class="between small"><span><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${SC[k]};margin-right:8px"></i>${esc(SN[k])}</span><span class="num"><b>${durTxt(m).replace(/<[^>]+>/g, '')}</b> <span class="muted">· ${Math.round(m / tot * 100)}%</span></span></div><div class="mbar" style="display:block;margin:5px 0 0"><div class="track"><div class="fill" style="width:${m / tot * 100}%;background:${SC[k]}"></div></div></div></div>`).join('') +
           `<p class="tiny dim" style="margin:4px 0 0">${esc(tr('health.sleepRef'))}</p></div>`;
       }
-      const r = L.readiness(db, days[0].d);
-      if (r && r.restHr) h += `<div class="card small">${esc(tr('health.morningRhr'))} <b>${r.restHr}</b>${r.rhrDelta !== null ? ` (${r.rhrDelta >= 0 ? '+' : ''}${r.rhrDelta} ${esc(tr('health.vs14d'))})` : ''}${r.hrv ? ` · HRV <b>${r.hrv}</b> ms` : ''}</div>`;
+      const rd2Day = GymTools ? GymTools.computeReadinessV2(db, days[0].d) : null;
+      if (rd2Day) {
+        h += `<div class="card">${GymTools.renderReadinessBreakdownHTML(rd2Day, { lang: curLang() })}</div>`;
+      } else {
+        const r = L.readiness(db, days[0].d);
+        if (r && r.restHr) h += `<div class="card small">${esc(tr('health.morningRhr'))} <b>${r.restHr}</b>${r.rhrDelta !== null ? ` (${r.rhrDelta >= 0 ? '+' : ''}${r.rhrDelta} ${esc(tr('health.vs14d'))})` : ''}${r.hrv ? ` · HRV <b>${r.hrv}</b> ms` : ''}</div>`;
+      }
       return h;
     }
     const nights = days.map(({ d, o }) => o.sleep ? { d, s: o.sleep } : { d, s: null });
@@ -1824,8 +1840,30 @@
       if (db.nutrition) delete db.nutrition.customKcal;
       save(); render();
     },
+    togglePriorityMuscle: b => {
+      const m = b.dataset.muscle;
+      if (!m) return;
+      const base = (GymTools && GymTools.DEFAULT_PRIORITY_MUSCLES) || ['Ngực', 'Vai', 'Lưng'];
+      const cur = Array.isArray(db.settings.priorityMuscles) ? db.settings.priorityMuscles.slice() : base.slice();
+      const idx = cur.indexOf(m);
+      if (idx >= 0) cur.splice(idx, 1);
+      else cur.push(m);
+      db.settings.priorityMuscles = cur;
+      save(); render();
+    },
+    presetPriorityUpper: () => {
+      db.settings.priorityMuscles = ['Ngực', 'Vai', 'Lưng'];
+      db.settings.muscleTargets = Object.assign({}, db.settings.muscleTargets || {}, {
+        'Ngực': { min: 12, max: 18 },
+        'Vai': { min: 10, max: 16 },
+        'Lưng': { min: 12, max: 18 },
+      });
+      save(); render();
+      toast(isEn() ? 'Applied Chest+Shoulders & Back+Lats priority' : 'Đã bật ưu tiên Ngực+Vai & Lưng+Xô');
+    },
     resetMuscleTargets: () => {
       delete db.settings.muscleTargets;
+      delete db.settings.priorityMuscles;
       save(); render();
       toast(tr('common.saved'));
     },
