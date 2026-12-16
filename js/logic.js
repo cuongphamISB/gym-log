@@ -1276,9 +1276,11 @@
     for (const r of live(data.sports)) {
       const v = miJson(r.value); if (!v.start_time || !v.end_time) continue;
       const id = 'mi-' + (r.sid || '') + '-' + v.start_time;
+      const dist = num(v.distance);
       const rec = {
         id, src: 'mi', type: 'mi:' + v.sport_type, sportType: v.sport_type, start: ISO(v.start_time), end: ISO(v.end_time),
         durationMin: Math.round((v.duration || (v.end_time - v.start_time)) / 60), kcal: v.calories || v.total_cal || null,
+        km: dist && dist > 0 ? round1(dist / 1000) : null,
         avgHr: v.avg_hrm || null, maxHr: v.max_hrm || null, minHr: v.min_hrm || null,
         zonesMin: [v.hrm_warm_up_duration, v.hrm_fat_burning_duration, v.hrm_aerobic_duration, v.hrm_anaerobic_duration, v.hrm_extreme_duration].map(x => round1((x || 0) / 60)),
         trainEffect: v.train_effect ?? null, anaerobicEffect: v.anaerobic_train_effect ?? null, trainLoad: v.train_load ?? null, recoverH: v.recover_time ?? null, source: 'Mi Fitness',
@@ -1313,6 +1315,293 @@
       if (z >= 0) out[z] += dt / 60;
     }
     return out.map(m => Math.round(m * 10) / 10);
+  }
+
+  // ---------- Watch session RPE, sport mapping, unmatched discovery, cardio autofill & 1-tap import ----------
+  const WATCH_SPORT_LABELS = {
+    run: { vi: 'Chạy bộ', en: 'Running' },
+    walk: { vi: 'Đi bộ', en: 'Walking' },
+    cycle: { vi: 'Đạp xe', en: 'Cycling' },
+    rope: { vi: 'Nhảy dây', en: 'Jump Rope' },
+    swim: { vi: 'Bơi lội', en: 'Swimming' },
+    row: { vi: 'Chèo thuyền', en: 'Rowing' },
+    elliptical: { vi: 'Elliptical', en: 'Elliptical' },
+    stairs: { vi: 'Leo cầu thang', en: 'Stair Climbing' },
+    boxing: { vi: 'Boxing', en: 'Boxing' },
+    mobility: { vi: 'Yoga / Mobility', en: 'Yoga / Mobility' },
+    hiit: { vi: 'HIIT', en: 'HIIT' },
+    strength: { vi: 'Tập tạ', en: 'Strength' },
+    freestyle: { vi: 'Tập tự do', en: 'Freestyle' },
+    other: { vi: 'Vận động', en: 'Workout' },
+  };
+  const MI_SPORT_CODE_MAP = {
+    1: 'run',
+    2: 'walk',
+    3: 'run',
+    4: 'cycle',
+    5: 'walk',
+    6: 'run',
+    7: 'cycle',
+    8: 'freestyle',
+    9: 'swim',
+    10: 'swim',
+    11: 'elliptical',
+    12: 'mobility',
+    13: 'row',
+    14: 'rope',
+    15: 'hiit',
+    16: 'hiit',
+    17: 'walk',
+    21: 'rope',
+    320: 'freestyle',
+  };
+  const WATCH_SPORT_RULES = [
+    ['rope', /jump[\s_-]*rope|rope[\s_-]*skip|skipping|\brope\b|nhảy\s*dây/i],
+    ['run', /run|treadmill|jog|marathon|trackandfield|chạy/i],
+    ['walk', /walk|hik|mountaineer|trek|đi\s*bộ/i],
+    ['cycle', /cycl|bik|spin|biking|đạp\s*xe/i],
+    ['swim', /swim|pool|open[\s_-]*water|bơi/i],
+    ['row', /\brow(ing)?\b|chèo\s*thuyền/i],
+    ['elliptical', /elliptical/i],
+    ['stairs', /stair|step[\s_-]*train|climb/i],
+    ['boxing', /box|kickbox|martial/i],
+    ['mobility', /yoga|pilates|stretch|flexib|mobil|cooldown|recovery|mindandbody|tai[\s_-]*chi/i],
+    ['hiit', /hiit|high[\s_-]*intensity|circuit|cross[\s_-]*train|burpee/i],
+    ['strength', /strength|weightlift|gymnastics|core[\s_-]*train/i],
+    ['freestyle', /free[\s_-]*style|free[\s_-]*train|mixed[\s_-]*cardio|cardio|workout|other/i],
+  ];
+
+  function watchSportKey(session) {
+    if (!session || typeof session !== 'object') return 'other';
+    const rawCode = session.sportType !== undefined && session.sportType !== null
+      ? session.sportType
+      : (typeof session.type === 'string' && /^mi:\d+$/i.test(session.type) ? Number(session.type.slice(3)) : null);
+    if (typeof rawCode === 'number' && Number.isFinite(rawCode) && MI_SPORT_CODE_MAP[rawCode]) {
+      return MI_SPORT_CODE_MAP[rawCode];
+    }
+    if (typeof rawCode === 'string' && /^\d+$/.test(rawCode.trim()) && MI_SPORT_CODE_MAP[Number(rawCode.trim())]) {
+      return MI_SPORT_CODE_MAP[Number(rawCode.trim())];
+    }
+    const rawStr = [session.workoutType, typeof session.sportType === 'string' ? session.sportType : '', session.type]
+      .filter(Boolean)
+      .map(s => String(s).replace(/^mi:/i, ''))
+      .join(' ');
+    for (const [key, re] of WATCH_SPORT_RULES) {
+      if (re.test(rawStr)) return key;
+    }
+    return 'other';
+  }
+
+  function watchSportLabel(session, lang = 'vi') {
+    const key = watchSportKey(session);
+    const entry = WATCH_SPORT_LABELS[key] || WATCH_SPORT_LABELS.other;
+    return lang === 'en' ? entry.en : entry.vi;
+  }
+
+  // Deterministic 1–10 RPE in 0.5 steps from Xiaomi trainEffect when present, else HR zones / avgHr / maxHr; null if no HR.
+  function estimateWatchSessionRpe(session, maxHr) {
+    if (!session || typeof session !== 'object') return null;
+    const clampHalf = v => Math.min(10, Math.max(1, Math.round(v * 2) / 2));
+    const userMax = (num(maxHr) && num(maxHr) > 60) ? num(maxHr) : 190;
+
+    const ae = num(session.trainEffect);
+    const an = num(session.anaerobicEffect);
+    const te = Math.max(ae && ae > 0 ? ae : 0, an && an > 0 ? an : 0);
+    if (te > 0) {
+      return clampHalf(2 + te * 1.6);
+    }
+
+    const ZONE_RPE = [3.0, 4.5, 6.5, 8.0, 9.5];
+    let zones = null;
+    if (Array.isArray(session.zonesMin) && session.zonesMin.length >= 5) {
+      const sum = session.zonesMin.slice(0, 5).reduce((a, v) => a + (num(v) > 0 ? num(v) : 0), 0);
+      if (sum > 0) zones = session.zonesMin.slice(0, 5).map(v => (num(v) > 0 ? num(v) : 0));
+    }
+    if (!zones && Array.isArray(session.hr) && session.hr.length > 0) {
+      const validHr = session.hr.filter(p => Array.isArray(p) && num(p[1]) > 0);
+      if (validHr.length > 0) {
+        const zm = zoneMinutes(validHr, userMax);
+        const sum = zm.reduce((a, v) => a + v, 0);
+        if (sum > 0) zones = zm;
+      }
+    }
+    if (zones) {
+      const total = zones.reduce((a, v) => a + v, 0);
+      if (total > 0) {
+        const weighted = zones.reduce((a, v, i) => a + v * ZONE_RPE[i], 0) / total;
+        return clampHalf(weighted);
+      }
+    }
+
+    let avgHr = num(session.avgHr);
+    if (!(avgHr > 0) && Array.isArray(session.hr) && session.hr.length > 0) {
+      const bpms = session.hr.map(p => (Array.isArray(p) ? num(p[1]) : null)).filter(v => v > 0);
+      if (bpms.length) avgHr = bpms.reduce((a, b) => a + b, 0) / bpms.length;
+    }
+    if (avgHr > 0) {
+      const pct = avgHr / userMax;
+      return clampHalf(1 + (pct - 0.40) * 16);
+    }
+    return null;
+  }
+
+  const CARDIO_SPORT_MATCHERS = {
+    run: { ids: ['crd-zone2-run', 'crd-tempo-run', 'crd-shuttle-run'], re: /\brun|chạy/i, fallback: ['cardio-0'] },
+    walk: { ids: ['crd-brisk-walk', 'crd-incline-walk'], re: /\bwalk|đi\s*bộ|hik/i, fallback: ['cardio-0'] },
+    cycle: { ids: ['crd-stationary-bike', 'crd-air-bike-hiit'], re: /\bbike|cycl|đạp\s*xe/i, fallback: ['cardio-0'] },
+    rope: { ids: ['cardio-1', 'crd-battle-ropes'], re: /jump\s*rope|nhảy\s*dây|skipping/i, fallback: ['cardio-1', 'cardio-0'] },
+    swim: { ids: ['crd-swimming'], re: /\bswim|bơi/i, fallback: ['cardio-0'] },
+    row: { ids: ['crd-rowing-erg'], re: /\brow|chèo\s*thuyền/i, fallback: ['cardio-0'] },
+    elliptical: { ids: ['crd-elliptical'], re: /elliptical|trượt\s*tuyết/i, fallback: ['cardio-0'] },
+    stairs: { ids: ['crd-stair-climber'], re: /stair|cầu\s*thang/i, fallback: ['cardio-0'] },
+    boxing: { ids: ['crd-shadow-boxing'], re: /box|đấm/i, fallback: ['strength-c-4', 'cardio-0'] },
+    mobility: { ids: ['cardio-2'], re: /mobility|yoga|giãn|stretch/i, fallback: ['cardio-2', 'cardio-0'] },
+    hiit: { ids: ['strength-c-4', 'crd-burpee-emom'], re: /circuit|hiit|burpee|emom/i, fallback: ['strength-c-4', 'cardio-0'] },
+    freestyle: { ids: ['strength-c-4'], re: /circuit|freestyle|tự\s*do/i, fallback: ['strength-c-4', 'cardio-0'] },
+    strength: { ids: ['strength-c-4'], re: /circuit|cardio/i, fallback: ['strength-c-4', 'cardio-0'] },
+    other: { ids: [], re: /run|cardio/i, fallback: ['cardio-0', 'strength-c-4'] },
+  };
+
+  function mapWatchSportToExercise(db, session) {
+    const cardios = (db && Array.isArray(db.exercises) ? db.exercises : []).filter(e => e && e.type === 'cardio');
+    if (!cardios.length) return null;
+    const key = watchSportKey(session);
+    const rule = CARDIO_SPORT_MATCHERS[key] || CARDIO_SPORT_MATCHERS.other;
+    const byExId = id => cardios.find(e => e.id === id) || null;
+    for (const id of rule.ids) { const hit = byExId(id); if (hit) return hit; }
+    if (rule.re) {
+      const hit = cardios.find(e => rule.re.test(`${e.name || ''} ${e.nameEn || ''}`));
+      if (hit) return hit;
+    }
+    for (const id of rule.fallback) { const hit = byExId(id); if (hit) return hit; }
+    return byExId('cardio-0') || cardios[0];
+  }
+
+  function sessionDurationMin(session) {
+    if (!session) return null;
+    const d = num(session.durationMin);
+    if (d !== null && d > 0) return Math.round(d);
+    if (session.start && session.end) {
+      const diff = (+new Date(session.end) - +new Date(session.start)) / 60000;
+      if (Number.isFinite(diff) && diff > 0) return Math.max(1, Math.round(diff));
+    }
+    return null;
+  }
+
+  function linkedWorkoutForSession(db, session, excludeWorkoutId) {
+    if (!db || !Array.isArray(db.workouts) || !session) return null;
+    const byIdMatch = db.workouts.find(w => w && w.id !== excludeWorkoutId && w.hcSessionId && w.hcSessionId === session.id);
+    if (byIdMatch) return byIdMatch;
+    const s0 = session.start ? +new Date(session.start) : NaN;
+    const s1 = session.end ? +new Date(session.end) : NaN;
+    if (!(s1 > s0)) return null;
+    for (const w of db.workouts) {
+      if (!w || w.id === excludeWorkoutId) continue;
+      if (!w.startedAt || !w.endedAt) continue;
+      const w0 = +new Date(w.startedAt), w1 = +new Date(w.endedAt);
+      if (w1 > w0 && Math.min(w1, s1) - Math.max(w0, s0) > 0) return w;
+    }
+    return null;
+  }
+
+  function unmatchedWatchSessions(db, opts = {}) {
+    const ss = (db && db.health && Array.isArray(db.health.sessions)) ? db.health.sessions : [];
+    const o = opts || {};
+    const fromDate = o.from || (o.days ? addDays(o.today || localDate(), -(o.days - 1)) : null);
+    const toDate = o.to || (o.days ? (o.today || localDate()) : null);
+    const out = [];
+    for (const s of ss) {
+      if (!s || !s.start) continue;
+      const t = new Date(s.start);
+      if (Number.isNaN(t.getTime())) continue;
+      const d = localDate(t);
+      if (o.date && d !== o.date) continue;
+      if (fromDate && d < fromDate) continue;
+      if (toDate && d > toDate) continue;
+      if (linkedWorkoutForSession(db, s, o.excludeWorkoutId)) continue;
+      out.push(s);
+    }
+    out.sort((a, b) => String(b.start).localeCompare(String(a.start)));
+    return o.limit ? out.slice(0, o.limit) : out;
+  }
+
+  function autofillCardioItemFromSession(db, workout, itemIndex, sessionId) {
+    if (!db || !workout || !Array.isArray(workout.items)) return null;
+    const it = workout.items[itemIndex];
+    if (!it || it.type !== 'cardio') return null;
+    const ss = (db.health && Array.isArray(db.health.sessions)) ? db.health.sessions : [];
+    const session = sessionId
+      ? ss.find(s => s && s.id === sessionId)
+      : unmatchedWatchSessions(db, { date: workout.date, excludeWorkoutId: workout.id })[0];
+    if (!session) return null;
+    if (!Array.isArray(it.sets) || !it.sets.length) it.sets = [{ done: false }];
+    let setIndex = it.sets.findIndex(s => s && !s.done);
+    if (setIndex < 0) setIndex = 0;
+    const set = it.sets[setIndex];
+    const min = sessionDurationMin(session);
+    const rawKm = num(session.km);
+    const km = rawKm !== null && rawKm > 0 ? round1(rawKm) : null;
+    const rpe = estimateWatchSessionRpe(session, maxHrFor(db));
+    if (min !== null) set.min = min;
+    if (km !== null) set.km = km;
+    if (rpe !== null) set.rpe = rpe;
+    workout.hcSessionId = session.id;
+    if (num(workout.avgHr) === null && session.avgHr) workout.avgHr = session.avgHr;
+    if (num(workout.maxHr) === null && session.maxHr) workout.maxHr = session.maxHr;
+    if (num(workout.kcal) === null && session.kcal) workout.kcal = session.kcal;
+    bumpRev(db);
+    return { workout, item: it, set, setIndex, session, min, km, rpe };
+  }
+
+  function createCardioWorkoutFromWatch(db, sessionId) {
+    if (!db || !Array.isArray(db.workouts)) return null;
+    const ss = (db.health && Array.isArray(db.health.sessions)) ? db.health.sessions : [];
+    const session = ss.find(s => s && s.id === sessionId);
+    if (!session || !session.start) return null;
+    const existing = linkedWorkoutForSession(db, session);
+    if (existing) {
+      if (!existing.hcSessionId) existing.hcSessionId = session.id;
+      return existing;
+    }
+    const date = localDate(new Date(session.start));
+    const lang = (db.settings && db.settings.lang === 'en') ? 'en' : 'vi';
+    const sportLbl = watchSportLabel(session, lang);
+    const ex = mapWatchSportToExercise(db, session) || { id: 'cardio-watch', name: sportLbl, type: 'cardio' };
+    const durMin = sessionDurationMin(session);
+    const rawKm = num(session.km);
+    const kmVal = rawKm !== null && rawKm > 0 ? round1(rawKm) : null;
+    const estRpe = estimateWatchSessionRpe(session, maxHrFor(db));
+    const dayHealth = db.health && db.health.days && db.health.days[date];
+    const sleepH = (dayHealth && dayHealth.sleep && num(dayHealth.sleep.h) !== null) ? dayHealth.sleep.h : null;
+    const item = newItem(db, ex, { sets: 1, repLow: null, repHigh: null, rest: 90 });
+    const cardioSet = { done: true, at: session.end || session.start };
+    if (durMin !== null) cardioSet.min = durMin;
+    if (kmVal !== null) cardioSet.km = kmVal;
+    if (estRpe !== null) cardioSet.rpe = estRpe;
+    item.sets = [cardioSet];
+    const hasCardioTpl = Array.isArray(db.templates) && db.templates.some(t => t && t.id === 'cardio');
+    const workout = {
+      id: safeId('wc-' + session.id, 'w'),
+      status: 'done',
+      templateId: hasCardioTpl ? 'cardio' : null,
+      name: /cardio/i.test(sportLbl) ? sportLbl : `Cardio · ${sportLbl}`,
+      date,
+      startedAt: session.start,
+      endedAt: session.end || session.start,
+      durationMin: durMin,
+      rpe: estRpe,
+      sleepH,
+      avgHr: num(session.avgHr),
+      maxHr: num(session.maxHr),
+      kcal: num(session.kcal),
+      hcSessionId: session.id,
+      source: session.src === 'mi' ? 'mi-watch' : 'hc-watch',
+      notes: '',
+      items: [item],
+    };
+    db.workouts.push(workout);
+    bumpRev(db);
+    return workout;
   }
 
   // ---------- nutrition ----------
@@ -1388,6 +1677,7 @@
     muscleSetsByWeek, e1rmSeries, streakWeeks, CSV_COLS, csvCell, toCSV, backupJSON, summaryText, parseBackup, importLegacyV4, mergeWorkouts,
     nextTemplate, ownedDumbbells, isDumbbellName, migrateProgramV2,
     sleepByNight, ingestHealth, ingestMiCloud, matchSession, fillFromHealth, readiness, median, HR_ZONES, maxHrFor, zoneOf, zoneMinutes,
+    WATCH_SPORT_LABELS, watchSportKey, watchSportLabel, estimateWatchSessionRpe, mapWatchSportToExercise, linkedWorkoutForSession, unmatchedWatchSessions, autofillCardioItemFromSession, createCardioWorkoutFromWatch,
     GOALS, latestWeight, bmr, tdee, weightTrend, nutritionTargets, intake, DAILY_COLS, toDailyCSV,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

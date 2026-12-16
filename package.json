@@ -4,7 +4,7 @@
   "private": true,
   "description": "Offline gym workout logger (PWA + Android app with Health Connect)",
   "scripts": {
-    "test": "node --test test/logic.test.js test/misync.test.js test/body-map.test.js test/ur09-features.test.js",
+    "test": "node --test test/logic.test.js test/misync.test.js test/body-map.test.js test/ur09-features.test.js test/ur13-cardio-watch.test.js",
     "build:www": "node scripts/build-www.js",
     "sync": "node scripts/build-www.js && npx cap sync android"
   },

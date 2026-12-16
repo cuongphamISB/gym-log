@@ -53,7 +53,7 @@
     bodyweight: [['kg', '+kg', 'decimal'], ['reps', 'Reps', 'numeric'], ['rir', 'RIR', 'numeric']],
     band: [['band', 'Dây', 'text'], ['reps', 'Reps', 'numeric'], ['rir', 'RIR', 'numeric']],
     timed: [['sec', 'Giây', 'numeric'], ['kg', '+kg', 'decimal'], ['rir', 'RIR', 'numeric']],
-    cardio: [['min', 'Phút', 'decimal'], ['km', 'km', 'decimal'], ['rpe', 'RPE', 'numeric']],
+    cardio: [['min', 'Phút', 'decimal'], ['km', 'km', 'decimal'], ['rpe', 'RPE', 'decimal']],
   };
   const NO_FILL = new Set(['rir', 'rpe']); // never auto-copied into a set
   const SLEEP = {
@@ -1109,6 +1109,21 @@
         : '';
       h += `<div class="hint ${sug.status === 'deload' ? 'deload' : sug.up ? 'up' : ''}">${sug.status === 'deload' ? '⚠️ ' : sug.up ? '↑ ' : '💡 '}${esc(sug.text)}${deloadBtn}</div>`;
     }
+    if (w.status === 'active' && it.type === 'cardio') {
+      const sameDayWatch = L.unmatchedWatchSessions(db, { date: w.date });
+      if (sameDayWatch.length) {
+        const ordered = [...sameDayWatch].sort((a, b) => {
+          const am = (L.mapWatchSportToExercise(db, a) || {}).id === it.exerciseId ? 1 : 0;
+          const bm = (L.mapWatchSportToExercise(db, b) || {}).id === it.exerciseId ? 1 : 0;
+          return bm - am;
+        });
+        h += `<div class="chips" style="padding:0 14px 8px">` + ordered.slice(0, 3).map(s => {
+          const sp = tr('health.sport.' + L.watchSportKey(s));
+          const meta = [sp, s.durationMin ? s.durationMin + '′' : null, s.km ? s.km + ' km' : null].filter(Boolean).join(' · ');
+          return `<button class="chip on" style="min-height:36px;padding:4px 12px;font-size:12.5px" data-act="autofillWatchCardio" data-id="${esc(w.id)}" data-i="${idx}" data-sid="${esc(s.id)}">⌚ ${esc(tr('workout.autofillWatch'))}${meta ? ` · ${esc(meta)}` : ''}</button>`;
+        }).join('') + `</div>`;
+      }
+    }
     h += `<table class="sets"><thead><tr><th class="idx">#</th><th>${esc(tr('workout.colPrev'))}</th>${cols.map(c => `<th>${esc(c[0] === 'kg' ? (assisted ? '-kg' : it.type !== 'bodyweight' && it.type !== 'timed' && isDbItem(it) ? tr('workout.colKgDb') : c[1]) : c[1])}</th>`).join('')}<th class="ok"></th></tr></thead><tbody>`;
     it.sets.forEach((s, i) => {
       const { ph, lastSet } = placeholders(w, it, i, last, sug);
@@ -1365,7 +1380,7 @@
   function watchSummary(ses) {
     const bits = [ses.trainEffect != null && [tr('health.aerobicEffect'), ses.trainEffect], ses.anaerobicEffect != null && [tr('health.anaerobicEffect'), ses.anaerobicEffect], ses.trainLoad != null && [tr('health.trainLoad'), ses.trainLoad], ses.recoverH != null && [tr('today.recovery'), tr('health.recoveryHours', { h: ses.recoverH })]].filter(Boolean);
     let h = '';
-    if (bits.length) h += `<div class="card"><div class="between" style="margin-bottom:8px"><b>${esc(tr('health.watchRecorded'))}</b><span class="small muted">TB ${ses.avgHr || '—'} · max ${ses.maxHr || '—'} · ${ses.kcal || '—'} kcal</span></div><div class="grid2">${bits.map(([k, v]) => `<div><div class="tiny muted">${esc(k)}</div><b class="num">${esc(v)}</b></div>`).join('')}</div></div>`;
+    if (bits.length) h += `<div class="card"><div class="between" style="margin-bottom:8px"><b>${esc(tr('health.watchRecorded'))}</b><span class="small muted">${esc([ses.km ? ses.km + ' km' : null, `TB ${ses.avgHr || '—'}`, `max ${ses.maxHr || '—'}`, `${ses.kcal || '—'} kcal`].filter(Boolean).join(' · '))}</span></div><div class="grid2">${bits.map(([k, v]) => `<div><div class="tiny muted">${esc(k)}</div><b class="num">${esc(v)}</b></div>`).join('')}</div></div>`;
     if (ses.zonesMin && !(ses.hr && ses.hr.length > 1)) {
       const zt = ses.zonesMin.reduce((a, c) => a + c, 0) || 1;
       h += `<div class="card"><b>${esc(tr('health.zoneTimeTitle'))}</b>` + L.HR_ZONES.map(([n], i) => `<div class="mbar" style="grid-template-columns:110px 1fr 44px"><span class="small"><i style="display:inline-block;width:9px;height:9px;border-radius:3px;background:${Charts.C.zones[i]};margin-right:6px"></i>${esc(isEn() ? tr('health.zone.' + i) : n)}</span><div class="track"><div class="fill" style="width:${ses.zonesMin[i] / zt * 100}%;background:${Charts.C.zones[i]}"></div></div><b class="num small" style="text-align:right">${Math.round(ses.zonesMin[i])}′</b></div>`).join('') + `</div>`;
@@ -1490,22 +1505,53 @@
     if (hrv.length > 1) h += `<div class="section-t"><h2>HRV</h2><span class="tiny muted">${esc(tr('health.higherBetter'))}</span></div><div class="card">${lineChart(hrv.map(x => ({ x: x.d, y: x.o.hrv })), 'ms')}</div>`;
     return h;
   }
+  function renderWatchSessionsBlock(d0, d1) {
+    const ws = ((db.health && db.health.sessions) || []).filter(x => {
+      if (!x || !x.start) return false;
+      const d = L.localDate(new Date(x.start));
+      return d >= d0 && d <= d1;
+    }).reverse();
+    if (!ws.length) return '';
+    const maxHr = L.maxHrFor(db);
+    return `<div class="section-t"><h2>${esc(tr('health.watchSessions'))}</h2><span class="tiny muted">${ws.length}</span></div><div class="list">` + ws.slice(0, 20).map(x => {
+      const sportKey = L.watchSportKey(x);
+      const sportLbl = tr('health.sport.' + sportKey);
+      const estRpe = L.estimateWatchSessionRpe(x, maxHr);
+      const linkedW = L.linkedWorkoutForSession(db, x);
+      const hrTxt = x.avgHr ? `TB ${x.avgHr}${x.maxHr ? '/' + x.maxHr : ''} bpm` : null;
+      const meta = [
+        x.durationMin ? `${x.durationMin}′` : null,
+        x.km ? `${x.km} km` : null,
+        hrTxt,
+        x.kcal ? `${x.kcal} kcal` : null,
+        estRpe !== null ? tr('health.estRpe', { rpe: estRpe }) : null,
+        x.trainLoad != null ? `load ${x.trainLoad}` : null,
+      ].filter(Boolean).join(' · ');
+      const actionEl = linkedW
+        ? `<button class="badge ok" data-act="open" data-page="${linkedW.status === 'active' ? 'workout' : 'view'}" data-id="${esc(linkedW.id)}" style="flex:none;cursor:pointer;border:0;white-space:nowrap">✓ ${esc(tr('health.watchLogged'))}</button>`
+        : `<button class="btn sm pri" data-act="importWatchCardio" data-sid="${esc(x.id)}" style="flex:none;white-space:nowrap">${esc(tr('health.logCardioBtn'))}</button>`;
+      return `<div class="li" style="cursor:default"><div class="ph" style="color:var(--acc)">${x.trainEffect != null ? esc(x.trainEffect) : '♥'}</div><div class="grow" style="min-width:0"><b class="ellipsis">${esc(sportLbl)} <span class="tiny muted" style="font-weight:500">· ${esc(fmtDate(L.localDate(new Date(x.start))))} ${esc(Charts.hm(Math.round(new Date(x.start) / 60000)))}</span></b><span class="small muted">${esc(meta || '—')}</span></div>${actionEl}</div>`;
+    }).join('') + `</div>`;
+  }
   function healthActivity(range, days) {
     const goal = db.settings.stepGoal || 8000;
     let h = '';
     if (range === 'day') {
       const o = days[0].o;
-      if (!o.steps && !o.activeKcal) return `<div class="card empty"><b>${esc(tr('health.noActTitle'))}</b>${esc(tr('health.noActDay'))}</div>`;
-      h += `<div class="card">${bigStat((o.steps || 0).toLocaleString(loc()) + `<small> ${esc(tr('health.steps'))}</small>`, esc(tr('health.stepGoalLine', { goal: goal.toLocaleString(loc()), act: o.activeKcal || 0 }) + (o.totalKcal ? ` · total ${o.totalKcal} kcal` : '')))}`;
-      if (o.stepsH) h += Charts.bars([...Array(24)].map((_, hr) => ({ label: hr % 6 === 0 ? String(hr) : '', v: o.stepsH[hr] || 0 })), { color: Charts.C.steps, title: tr('health.stepsByHour') });
-      return h + `</div>`;
+      const wsHtml = renderWatchSessionsBlock(days[0].d, days[0].d);
+      if (!o.steps && !o.activeKcal && !wsHtml) return `<div class="card empty"><b>${esc(tr('health.noActTitle'))}</b>${esc(tr('health.noActDay'))}</div>`;
+      if (o.steps || o.activeKcal) {
+        h += `<div class="card">${bigStat((o.steps || 0).toLocaleString(loc()) + `<small> ${esc(tr('health.steps'))}</small>`, esc(tr('health.stepGoalLine', { goal: goal.toLocaleString(loc()), act: o.activeKcal || 0 }) + (o.totalKcal ? ` · total ${o.totalKcal} kcal` : '')))}`;
+        if (o.stepsH) h += Charts.bars([...Array(24)].map((_, hr) => ({ label: hr % 6 === 0 ? String(hr) : '', v: o.stepsH[hr] || 0 })), { color: Charts.C.steps, title: tr('health.stepsByHour') });
+        h += `</div>`;
+      }
+      return h + wsHtml;
     }
     const every = range === 'month' ? 5 : 1;
     const st = days.filter(x => x.o.steps);
     h += `<div class="card">${bigStat(st.length ? Math.round(st.reduce((a, x) => a + x.o.steps, 0) / st.length).toLocaleString(loc()) + `<small> ${esc(tr('health.stepsPerDay'))}</small>` : '—', esc(tr('health.stepDaysHit', { hit: st.filter(x => x.o.steps >= goal).length, total: st.length, goal: goal.toLocaleString(loc()) })))}${Charts.bars(days.map((x, i) => ({ d: x.d, label: dayLabel(range, x.d, i), v: x.o.steps || 0 })), { color: Charts.C.steps, hitColor: '#36d16f', target: goal, labelEvery: every, title: tr('health.steps') })}</div>`;
     const d0 = days[0].d, d1 = days[days.length - 1].d;
-    const ws = ((db.health && db.health.sessions) || []).filter(x => { const d = L.localDate(new Date(x.start)); return d >= d0 && d <= d1; }).reverse();
-    if (ws.length) h += `<div class="section-t"><h2>${esc(tr('health.watchSessions'))}</h2><span class="tiny muted">${ws.length}</span></div><div class="list">` + ws.slice(0, 20).map(x => `<div class="li" style="cursor:default"><div class="ph" style="color:var(--acc)">${x.trainEffect != null ? x.trainEffect : '♥'}</div><div class="grow"><b>${fmtDate(L.localDate(new Date(x.start)))} · ${Charts.hm(Math.round(new Date(x.start) / 60000))}</b><span class="small muted">${x.durationMin}′ · TB ${x.avgHr || '—'} · max ${x.maxHr || '—'} · ${x.kcal || '—'} kcal${x.trainLoad != null ? ' · load ' + x.trainLoad : ''}</span></div></div>`).join('') + `</div>`;
+    h += renderWatchSessionsBlock(d0, d1);
     const kc = days.filter(x => x.o.activeKcal);
     if (kc.length) h += `<div class="section-t"><h2>${esc(tr('health.activeKcal'))}</h2><span class="tiny muted">TB ${Math.round(kc.reduce((a, x) => a + x.o.activeKcal, 0) / kc.length)} kcal</span></div><div class="card">${Charts.bars(days.map((x, i) => ({ d: x.d, label: dayLabel(range, x.d, i), v: x.o.activeKcal || 0 })), { color: Charts.C.kcal, labelEvery: every, title: tr('health.activeKcal') })}</div>`;
     return h;
@@ -2141,6 +2187,35 @@
     },
     warm: b => { const { w, it } = findItem(b.dataset.item); if (!it) return; const s = it.sets[+b.dataset.set]; s.warmup = !s.warmup; if (s.done) { const prs = L.detectPR(db, w, it, s); if (prs.length) s.pr = prs.map(p => p.kind); else delete s.pr; } ui.dock = null; save(); render(); },
     addSet: b => { const { it } = findItem(b.dataset.item); if (!it) return; it.sets.push({ done: false }); ui.dock = null; save(); render(); },
+    autofillWatchCardio: b => {
+      const w = wById(b.dataset.id);
+      const idx = +b.dataset.i;
+      const sid = b.dataset.sid;
+      if (!w || Number.isNaN(idx) || !sid) return;
+      const res = L.autofillCardioItemFromSession(db, w, idx, sid);
+      if (!res) return;
+      ui.dock = null;
+      save(); render();
+      const parts = [res.min != null && `${res.min}′`, res.km != null && `${res.km} km`, res.rpe != null && `RPE ${res.rpe}`].filter(Boolean);
+      toast(tr('workout.autofillWatchDone', { summary: parts.join(' · ') || '—' }));
+    },
+    importWatchCardio: b => {
+      const sid = b.dataset.sid;
+      if (!sid) return;
+      const ses = ((db.health && db.health.sessions) || []).find(x => x.id === sid);
+      if (!ses) return;
+      const existed = !!L.linkedWorkoutForSession(db, ses);
+      const w = L.createCardioWorkoutFromWatch(db, sid);
+      if (!w) return;
+      if (existed) {
+        toast(tr('health.cardioAlreadyLogged'));
+        open({ type: 'view', id: w.id });
+        return;
+      }
+      save(); Store.flush();
+      render();
+      toast(tr('health.cardioLoggedToast', { name: w.name }));
+    },
     rmSet: b => {
       const { it } = findItem(b.dataset.item); if (!it || !it.sets.length) return;
       const s = it.sets[it.sets.length - 1];
