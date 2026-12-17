@@ -1,5 +1,5 @@
 // Offline-first app shell. Bump VERSION on every deploy.
-const VERSION = 'gymlog-v2.0.0';
+const VERSION = 'gymlog-v2.1.0';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'privacypolicy.html',
   'css/app.css', 'css/responsive.css',

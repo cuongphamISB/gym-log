@@ -705,7 +705,7 @@ test('I18n (VI default + EN switch), InstallGuide UA detection & sw.js v2.0.0 sh
   assert.equal(iosZalo.inAppName, 'Zalo');
 
   const swSrc = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
-  assert.match(swSrc, /VERSION\s*=\s*'gymlog-v2\.0\.0'/);
+  assert.match(swSrc, /VERSION\s*=\s*'gymlog-v2\.1\.0'/);
   assert.match(swSrc, /cache:\s*'reload'/);
   const shellMatch = swSrc.match(/const SHELL = \[([\s\S]*?)\];/);
   assert.ok(shellMatch);

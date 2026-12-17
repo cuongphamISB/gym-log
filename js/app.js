@@ -3,7 +3,7 @@
   const L = self.L, Store = self.Store, Coach = self.Coach, SEED = self.SEED;
   const CatalogPro = self.CatalogPro, BodyMap = self.BodyMap, ProgramsPro = self.ProgramsPro;
   const GymTools = self.GymTools, I18n = self.I18n, InstallGuide = self.InstallGuide;
-  const VERSION = '2.0.0';
+  const VERSION = '2.1.0';
 
   // ---------- helpers ----------
   const $ = s => document.querySelector(s);
